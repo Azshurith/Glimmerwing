@@ -30,7 +30,6 @@ interface ChatPanelDeps {
 /** What the channels still to come say when their tab is picked. */
 const SOON: Record<string, string> = {
     lobby: 'Lobby chat is coming for online rooms.',
-    guild: 'Guild chat is coming with guilds.',
 };
 
 /**
@@ -119,6 +118,10 @@ export function initChatPanel(d: ChatPanelDeps): { sync: () => void } {
     let friend: number | null = null;
     let direct: ChatMessage[] = [];
     let directLast = 0;
+    /** Whether the guild's chat shows (in place of World chat), its messages, and the newest one's id. */
+    let guild = false;
+    let guildMsgs: ChatMessage[] = [];
+    let guildLast = 0;
     /** The row of friends to pick from on the Friends tab. */
     const picker = document.createElement('div');
     picker.className = 'chat-friends';
@@ -153,7 +156,16 @@ export function initChatPanel(d: ChatPanelDeps): { sync: () => void } {
         last = fresh[fresh.length - 1].id;
         messages = [...messages, ...fresh].slice(-KEEP);
         d.game.chatLines = messages.slice(-4).map(m => ({ name: m.name, body: m.body }));
-        if (friend === null) show(fresh);
+        if (friend === null && !guild) show(fresh);
+    };
+
+    /** Add the guild chat's messages, showing them while it's open. */
+    const addGuild = (got: ChatMessage[]) => {
+        const fresh = got.filter(m => m.id > guildLast);
+        if (!fresh.length) return;
+        guildLast = fresh[fresh.length - 1].id;
+        guildMsgs = [...guildMsgs, ...fresh].slice(-KEEP);
+        if (guild) show(fresh);
     };
 
     /** Add messages of the private conversation open. */
@@ -168,14 +180,17 @@ export function initChatPanel(d: ChatPanelDeps): { sync: () => void } {
     /** Fill the log again with the conversation showing (World chat, or the friend's). */
     const refill = () => {
         log.replaceChildren();
-        show(friend === null ? messages : direct);
+        show(guild ? guildMsgs : friend === null ? messages : direct);
         log.scrollTop = log.scrollHeight;
     };
 
     /** Mark the tab of the conversation showing (World or Friends). */
     const markTab = () => {
         for (const tab of root.querySelectorAll<HTMLButtonElement>('.chat-tab'))
-            tab.setAttribute('aria-selected', String(tab.dataset.ch === (friend === null ? 'world' : 'friends')));
+            tab.setAttribute(
+                'aria-selected',
+                String(tab.dataset.ch === (guild ? 'guild' : friend === null ? 'world' : 'friends')),
+            );
     };
 
     /** The row of friends to message, the one talking lit. */
@@ -196,8 +211,25 @@ export function initChatPanel(d: ChatPanelDeps): { sync: () => void } {
         );
     };
 
+    /** Open the guild's chat (or say how to get one). */
+    const openGuild = () => {
+        if (!d.account.guild?.guild) {
+            say("Join a guild to chat with it: Guild, under the lobby's Ranking.");
+            return;
+        }
+        guild = true;
+        friend = null;
+        picker.hidden = true;
+        input.placeholder = `Message ${d.account.guild.guild.name}…`;
+        markTab();
+        showStyle(false);
+        refill();
+        void poll();
+    };
+
     /** Open the private conversation with a friend (or World chat, for null). */
     const openFriend = (id: number | null) => {
+        guild = false;
         if (id !== friend) {
             friend = id;
             direct = [];
@@ -222,6 +254,16 @@ export function initChatPanel(d: ChatPanelDeps): { sync: () => void } {
         try {
             add(await apiCall<ChatMessage[]>(base, 'GET', `/chat/world?after=${last}&limit=50`));
             const token = d.account.token;
+            if (guild && token)
+                addGuild(
+                    await apiCall<ChatMessage[]>(
+                        base,
+                        'GET',
+                        `/me/guild/chat?after=${guildLast}&limit=50`,
+                        undefined,
+                        token,
+                    ),
+                );
             if (friend !== null && token) {
                 const who = friend;
                 const got = await apiCall<ChatMessage[]>(
@@ -370,17 +412,19 @@ export function initChatPanel(d: ChatPanelDeps): { sync: () => void } {
         showStyle(false);
         send.disabled = true;
         try {
-            const to = friend;
+            const to = friend,
+                inGuild = guild;
             const m = await apiCall<ChatMessage>(
                 base,
                 'POST',
-                to === null ? '/chat/world' : `/me/direct/${to}`,
+                inGuild ? '/me/guild/chat' : to === null ? '/chat/world' : `/me/direct/${to}`,
                 { body: text },
                 token,
             );
             input.value = '';
             await poll();
-            if (to === null) add([m]);
+            if (inGuild) addGuild([m]);
+            else if (to === null) add([m]);
             else if (to === friend) addDirect([m]);
         } catch (err) {
             say(err instanceof ApiError ? err.message : "Couldn't reach the game server.");
@@ -396,6 +440,7 @@ export function initChatPanel(d: ChatPanelDeps): { sync: () => void } {
             const ch = tab.dataset.ch ?? '';
             const soon = SOON[ch];
             if (soon) say(soon);
+            else if (ch === 'guild') openGuild();
             else if (ch === 'friends') {
                 const friends = d.account.friends?.friends ?? [];
                 if (!friends.length) say('Add friends on the Friends board to message them.');
@@ -416,6 +461,10 @@ export function initChatPanel(d: ChatPanelDeps): { sync: () => void } {
     return {
         sync() {
             // A friend's chat button: straight to their conversation.
+            if (d.game.chatGuild) {
+                d.game.chatGuild = false;
+                openGuild();
+            }
             if (d.game.chatDirect !== null) {
                 const id = d.game.chatDirect;
                 d.game.chatDirect = null;
@@ -438,9 +487,11 @@ export function initChatPanel(d: ChatPanelDeps): { sync: () => void } {
                 const f = d.account.friends?.friends.find(x => x.id === friend);
                 input.placeholder = !can
                     ? 'Chat needs the game server'
-                    : friend === null
-                      ? 'Say something to everyone…'
-                      : `Message ${f?.name ?? 'your friend'}…`;
+                    : guild
+                      ? `Message ${d.account.guild?.guild?.name ?? 'your guild'}…`
+                      : friend === null
+                        ? 'Say something to everyone…'
+                        : `Message ${f?.name ?? 'your friend'}…`;
                 if (friend !== null) drawPicker();
                 showStyle(false);
                 log.scrollTop = log.scrollHeight;

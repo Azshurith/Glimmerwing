@@ -12,6 +12,7 @@ import type {
     LobbyView,
     ProfileView,
     RankingView,
+    GuildView,
     ReplayPanelView,
     MatchInfoView,
     RosterView,
@@ -48,6 +49,7 @@ import { MapScreen } from './screens/map-screen';
 import { LobbyScreen } from './screens/lobby-screen';
 import { ProfileScreen } from './screens/profile-screen';
 import { RankingScreen } from './screens/ranking-screen';
+import { GuildScreen } from './screens/guild-screen';
 import { MatchScreen } from './screens/match-screen';
 import { SettingsScreen } from './screens/settings-screen';
 import { RosterScreen } from './screens/roster-screen';
@@ -76,6 +78,7 @@ export class Renderer {
     private mapFrame = 0;
     private profileScreen: ProfileScreen;
     private rankingScreen: RankingScreen;
+    private guildScreen: GuildScreen;
     private matchScreen: MatchScreen;
     /** HUD, console, popups and banners for a match. */
     private hudLayer: Hud;
@@ -149,6 +152,7 @@ export class Renderer {
         this.mapsScreen = new MapsScreen(this.ctx);
         this.profileScreen = new ProfileScreen(this.ctx);
         this.rankingScreen = new RankingScreen(this.ctx);
+        this.guildScreen = new GuildScreen(this.ctx);
         this.matchScreen = new MatchScreen(this.ctx);
         this.settingsScreen = new SettingsScreen(this.ctx);
         this.mapScreen = new MapScreen(this.ctx);
@@ -772,6 +776,11 @@ export class Renderer {
     /** The Ranking screen (see ranking-screen.ts). */
     ranking(v: RankingView, time: number): void {
         this.rankingScreen.draw(v, time, this.layout, this.viewH, this.viewX);
+    }
+
+    /** The guild screen (see guild-screen.ts). */
+    guild(v: GuildView, time: number): void {
+        this.guildScreen.draw(v, time, this.layout, this.viewH, this.viewX);
     }
 
     /** The match details screen (see match-screen.ts). */

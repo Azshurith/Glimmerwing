@@ -27,6 +27,18 @@
 //   PUT  /api/me/friends/<id>/favorite {favorite}          -> {ok}
 //   DELETE /api/me/friends/<id>                            -> {ok}      (no longer friends)
 //   DELETE /api/me/blocks/<id>                             -> {ok}      (unblocked)
+//   GET  /api/guilds?q=&filter=&sort=&page=               -> {guilds, total, page, pages}  (all|open|room; rank|war|level)
+//   GET  /api/guilds/<id>                                  -> guild, its notice and members
+//   GET  /api/me/guild                                     -> {guild (yours, in full) | null, asked}
+//   POST /api/me/guild             {name, tag, motto, open, banner} -> {id}   (make one; you lead it)
+//   PUT  /api/me/guild             {notice, motto, open, banner, name, tag}   -> {ok}
+//   POST /api/me/guild/join/<id>                           -> {result: joined | asked}
+//   DELETE /api/me/guild/requests/<id>                     -> {ok}      (take back a request to join)
+//   POST /api/me/guild/requests/<player>/accept|decline    -> {ok}
+//   POST /api/me/guild/members/<player>/promote|demote|kick|transfer -> {ok}
+//   POST /api/me/guild/leave|disband|gift                  -> {ok} ({stardust} for the gift)
+//   GET  /api/me/guild/chat?after=&limit=                  -> [message]
+//   POST /api/me/guild/chat        {body}                  -> message
 //   GET  /api/me/direct/<id>?after=&limit=                 -> [message] (private messages with a friend)
 //   POST /api/me/direct/<id>       {body}                  -> message
 //
@@ -41,6 +53,7 @@ import { CHAT_MAX, cleanChat } from './chat-filter';
 import { HttpError } from './http-error';
 import type { Catalog } from './catalog';
 import type { FriendsStore } from './friends-store';
+import type { GuildsStore } from './guilds-store';
 import { checkIn } from './presence';
 import type { ChannelRef, PlayerRef, Store } from './store';
 import type { Turns } from './turns';
@@ -60,6 +73,7 @@ const RESULTS_PER_HOUR = 240;
 export interface ApiDeps {
     store: Store | null;
     friends: FriendsStore | null;
+    guilds: GuildsStore | null;
     verifier: Verifier | null;
     catalog: Catalog;
     turns: Turns;
@@ -116,7 +130,7 @@ const CHAT_PER_MINUTE = 12;
 async function chatChannel(s: Store, req: Request): Promise<ChannelRef> {
     const code = String(req.params.channel);
     // Private messages have routes of their own; nobody reads the direct channel whole.
-    const id = code === 'direct' ? null : await s.channelId(code);
+    const id = code === 'direct' || code === 'guild' ? null : await s.channelId(code);
     if (id == null) throw new HttpError(404, 'No such chat channel');
     return { code, id };
 }
@@ -128,7 +142,7 @@ export async function playerForToken(store: Store, token: unknown): Promise<Play
 }
 
 /** The /api router. */
-export function apiRouter({ store, friends, verifier, catalog, turns }: ApiDeps): Router {
+export function apiRouter({ store, friends, guilds, verifier, catalog, turns }: ApiDeps): Router {
     const api = express.Router();
     /** Guests made per address in the current hour, and games sent per player. */
     const made = new Map<string, number>();
@@ -159,6 +173,12 @@ export function apiRouter({ store, friends, verifier, catalog, turns }: ApiDeps)
     const social = (): FriendsStore => {
         if (!friends) throw new HttpError(503, 'No database');
         return friends;
+    };
+
+    /** The guilds store, or a 503 when there's no database. */
+    const halls = (): GuildsStore => {
+        if (!guilds) throw new HttpError(503, 'No database');
+        return guilds;
     };
 
     /** The other player a friends route names (`:id`). */
@@ -296,6 +316,22 @@ export function apiRouter({ store, friends, verifier, catalog, turns }: ApiDeps)
         res.json(await db().chat(channel, int(req.query.after, 0, Number.MAX_SAFE_INTEGER), limitOf(req, 50, 100)));
     });
 
+    api.get('/guilds', async (req, res) => {
+        const str = (v: unknown) => (typeof v === 'string' ? v : '');
+        res.json(
+            await halls().list(
+                str(req.query.q).slice(0, 24),
+                str(req.query.filter),
+                str(req.query.sort),
+                int(req.query.page, 1, 1000, 1),
+                int(req.query.per, 1, 20, 10),
+            ),
+        );
+    });
+    api.get('/guilds/:id', async (req, res) => {
+        res.json(await halls().detail(int(req.params.id, 1, 4e9, 0)));
+    });
+
     // Everything below is a player's own: the bearer token says whose.
     api.use(async (req: Request, res: Response, next: NextFunction) => {
         const m = /^Bearer\s+([A-Za-z0-9_-]{20,128})$/.exec(req.headers.authorization ?? '');
@@ -423,6 +459,60 @@ export function apiRouter({ store, friends, verifier, catalog, turns }: ApiDeps)
     api.delete('/me/blocks/:id', async (req, res) => {
         await social().unblock(me(res).id, other(req));
         res.json({ ok: true });
+    });
+    // Guilds: the player's own, making one, joining, managing it, its gift and its chat.
+    api.get('/me/guild', async (_req, res) => {
+        res.json(await halls().me(me(res).id));
+    });
+    api.post('/me/guild', small, async (req, res) => {
+        res.status(201).json(await halls().create(me(res).id, body(req)));
+    });
+    api.put('/me/guild', small, async (req, res) => {
+        await halls().update(me(res).id, body(req));
+        res.json({ ok: true });
+    });
+    api.post('/me/guild/join/:id', async (req, res) => {
+        res.json(await halls().join(me(res).id, other(req)));
+    });
+    api.delete('/me/guild/requests/:id', async (req, res) => {
+        await halls().cancel(me(res).id, other(req));
+        res.json({ ok: true });
+    });
+    api.post('/me/guild/requests/:id/:answer', async (req, res) => {
+        const answer = String(req.params.answer);
+        if (answer !== 'accept' && answer !== 'decline') throw new HttpError(404, 'Not found');
+        await halls().answer(me(res).id, other(req), answer === 'accept');
+        res.json({ ok: true });
+    });
+    api.post('/me/guild/members/:id/:action', async (req, res) => {
+        await halls().manage(me(res).id, other(req), String(req.params.action));
+        res.json({ ok: true });
+    });
+    api.post('/me/guild/leave', async (_req, res) => {
+        await halls().leave(me(res).id);
+        res.json({ ok: true });
+    });
+    api.post('/me/guild/disband', async (_req, res) => {
+        await halls().disband(me(res).id);
+        res.json({ ok: true });
+    });
+    api.post('/me/guild/gift', async (_req, res) => {
+        res.json(await halls().claimGift(me(res).id));
+    });
+    api.get('/me/guild/chat', async (req, res) => {
+        const channel = await db().channelId('guild');
+        if (channel == null) throw new HttpError(404, 'Guild chat is switched off');
+        const after = int(req.query.after, 0, Number.MAX_SAFE_INTEGER);
+        res.json(await halls().chat(me(res).id, channel, after, limitOf(req, 50, 100)));
+    });
+    api.post('/me/guild/chat', small, async (req, res) => {
+        const channel = await db().channelId('guild');
+        if (channel == null) throw new HttpError(404, 'Guild chat is switched off');
+        const p = me(res);
+        const text = cleanChat(body(req).body);
+        if (!text) throw new HttpError(400, `Say something (up to ${CHAT_MAX} characters)`);
+        pace(p.id);
+        res.status(201).json(await halls().post(p.id, channel, text));
     });
     api.get('/me/direct/:id', async (req, res) => {
         const channel = await db().channelId('direct');

@@ -120,6 +120,7 @@ const MENU_PHASES = new Set([
     'maps',
     'profile',
     'ranking',
+    'guild',
     'settings',
     'matchinfo',
     'select',

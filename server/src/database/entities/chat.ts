@@ -17,6 +17,10 @@ export class ChatRow extends Timestamped {
     @Column({ name: 'to_player_id', type: 'int', unsigned: true, nullable: true })
     toPlayerId!: number | null;
 
+    /** Whose guild a guild chat message (on the 'guild' channel) is for; null elsewhere. */
+    @Column({ name: 'guild_id', type: 'int', unsigned: true, nullable: true })
+    guildId!: number | null;
+
     @Column({ type: 'varchar', length: 200 })
     body!: string;
 }

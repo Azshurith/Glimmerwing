@@ -184,47 +184,66 @@ game.onWantGuide = () => (location.href = 'guide.html');
 // The lobby's chat panel (src/page/chat-panel.ts): World chat, polled while the lobby shows.
 const chat = initChatPanel({ game, account: game.account, canvas });
 
-// The Friends board's text box (its search, or the name to add): a real input laid over the box the canvas draws,
-// so phones bring up their keyboard and typing works as anywhere on a page.
-const friendInput = document.createElement('input');
-friendInput.id = 'friend-input';
-friendInput.type = 'text';
-friendInput.maxLength = 40;
-friendInput.autocomplete = 'off';
-friendInput.spellcheck = false;
-friendInput.hidden = true;
-screenEl.append(friendInput);
-friendInput.addEventListener('input', () => game.setFriendsText(friendInput.value));
-friendInput.addEventListener('keydown', e => {
-    if (e.key === 'Enter') {
-        e.preventDefault();
-        game.submitFriend();
-    } else if (e.key === 'Escape') {
-        e.preventDefault();
-        friendInput.blur();
-        canvas.focus();
-    }
-});
-/** Lay the friends text box over the board's box while it shows (hidden otherwise). */
-function syncFriendInput(): void {
-    const f = game.friendsInput;
-    if (!f) {
-        if (!friendInput.hidden) {
-            if (document.activeElement === friendInput) canvas.focus();
-            friendInput.hidden = true;
+// The text boxes the game draws (the Friends board's search or name to add; the guild screen's search, name, tag,
+// motto and notice): a real input (a textarea for the notice) laid over the box the canvas draws, so phones bring up
+// their keyboard and typing works as anywhere on a page. Keys typed into either never reach the game.
+/** Make the page's text box of this kind, hidden, on the screen. */
+function textBox<K extends 'input' | 'textarea'>(kind: K): HTMLElementTagNameMap[K] {
+    const el = document.createElement(kind);
+    el.className = 'game-input';
+    el.spellcheck = false;
+    el.setAttribute('autocomplete', 'off');
+    el.hidden = true;
+    screenEl.append(el);
+    el.addEventListener('input', () => game.setText(el.value));
+    el.addEventListener('keydown', e => {
+        const k = e as KeyboardEvent;
+        if (k.key === 'Enter' && kind === 'input') {
+            k.preventDefault();
+            game.submitText();
+        } else if (k.key === 'Escape') {
+            k.preventDefault();
+            el.blur();
+            canvas.focus();
         }
-        return;
+    });
+    return el;
+}
+const lineInput = textBox('input');
+lineInput.type = 'text';
+const areaInput = textBox('textarea');
+/** Which box the page's input is over (its key), so a box newly shown takes the keyboard's focus. */
+let shownField = '';
+/** Lay the page's text box over the game's box while one shows (hidden otherwise). */
+function syncTextInput(): void {
+    const f = game.textInput;
+    for (const el of [lineInput, areaInput]) {
+        const mine = !!f && f.lines === (el === areaInput);
+        if (!mine) {
+            if (!el.hidden) {
+                if (document.activeElement === el) canvas.focus();
+                el.hidden = true;
+            }
+            continue;
+        }
+        const px = screenEl.clientWidth / renderer.viewW,
+            x0 = renderer.layout === 'tall' ? 0 : renderer.viewX;
+        el.hidden = false;
+        el.style.left = `${(f.box.x + x0) * px}px`;
+        el.style.top = `${f.box.y * px}px`;
+        el.style.width = `${f.box.w * px}px`;
+        el.style.height = `${f.box.h * px}px`;
+        el.style.fontSize = `${(f.lines ? 7.4 : f.box.h * 0.56) * px}px`;
+        el.placeholder = f.hint;
+        el.maxLength = f.max;
+        if (document.activeElement !== el && el.value !== f.value) el.value = f.value;
+        // A box just opened (the notice, or the next box on the create page) takes the keyboard.
+        if (f.key !== shownField && f.focus) {
+            el.value = f.value;
+            el.focus();
+        }
     }
-    const px = screenEl.clientWidth / renderer.viewW,
-        x0 = renderer.layout === 'tall' ? 0 : renderer.viewX;
-    friendInput.hidden = false;
-    friendInput.style.left = `${(f.box.x + x0) * px}px`;
-    friendInput.style.top = `${f.box.y * px}px`;
-    friendInput.style.width = `${f.box.w * px}px`;
-    friendInput.style.height = `${f.box.h * px}px`;
-    friendInput.style.fontSize = `${f.box.h * px * 0.56}px`;
-    friendInput.placeholder = f.hint;
-    if (document.activeElement !== friendInput && friendInput.value !== f.value) friendInput.value = f.value;
+    shownField = f?.key ?? '';
 }
 
 /** Where the player last told the server they were, and when (ms), so friends see them in the lobby or a match. */
@@ -253,7 +272,7 @@ let shownViewW = 0;
 function syncPage(): void {
     settings.sync();
     chat.sync();
-    syncFriendInput();
+    syncTextInput();
     syncPresence();
     // The layout changes with the phase and the orientation: refit to its shape.
     if (renderer.layout !== shownLayout || renderer.viewW !== shownViewW) {
@@ -289,9 +308,18 @@ function syncPage(): void {
         // While a replay plays, the button (Esc) leaves it.
         const back =
             game.watching ||
-            ['select', 'mapselect', 'modes', 'roster', 'maps', 'profile', 'ranking', 'settings', 'matchinfo'].includes(
-                shownPhase,
-            );
+            [
+                'select',
+                'mapselect',
+                'modes',
+                'roster',
+                'maps',
+                'profile',
+                'ranking',
+                'guild',
+                'settings',
+                'matchinfo',
+            ].includes(shownPhase);
         menuBtn.textContent = back ? '◀ BACK' : '❚❚';
         menuBtn.setAttribute('aria-label', back ? 'Back' : 'Pause');
         void keepAwake(shownPhase === 'playing' || shownPhase === 'countdown');
@@ -327,7 +355,7 @@ function pickMusic(): void {
     }
     mapsBrowsed = '';
     // The menus have their own loop; everything from the countdown on plays the round's.
-    const menus = ['modes', 'roster', 'profile', 'ranking', 'settings', 'matchinfo'].includes(phase);
+    const menus = ['modes', 'roster', 'profile', 'ranking', 'guild', 'settings', 'matchinfo'].includes(phase);
     const picking = phase === 'select' || phase === 'mapselect';
     sound.playMusic(phase === 'title' ? null : picking ? 'select' : menus ? 'menu' : roundMusic(game.roundMap));
 }

@@ -5,6 +5,7 @@ import { ChannelType, Character, GameMap, ModeType, Monster } from './entities/c
 import { ChatRow } from './entities/chat';
 import { EndlessRun } from './entities/endless-run';
 import { FriendRow, GiftRow } from './entities/friend';
+import { GuildGiftRow, GuildMemberRow, GuildQuestRow, GuildRequestRow, GuildRow } from './entities/guild';
 import { MatchRow } from './entities/match';
 import { Player } from './entities/player';
 import { ProgressRow } from './entities/progress';
@@ -20,12 +21,18 @@ import { HistoryReplays1763251200006 } from './migrations/1763251200006-history-
 import { Chat1763251200007 } from './migrations/1763251200007-chat';
 import { ChatChannels1763251200008 } from './migrations/1763251200008-chat-channels';
 import { Friends1763251200009 } from './migrations/1763251200009-friends';
+import { Guilds1763251200010 } from './migrations/1763251200010-guilds';
 
 /** Every table's entity. */
 export const ENTITIES = [
     ChatRow,
     FriendRow,
     GiftRow,
+    GuildRow,
+    GuildMemberRow,
+    GuildRequestRow,
+    GuildGiftRow,
+    GuildQuestRow,
     Player,
     ProgressRow,
     SettingsRow,
@@ -65,6 +72,7 @@ export function dataSource(env: NodeJS.ProcessEnv = process.env): DataSource {
             Chat1763251200007,
             ChatChannels1763251200008,
             Friends1763251200009,
+            Guilds1763251200010,
         ],
         migrationsTableName: 'migrations',
         synchronize: false,

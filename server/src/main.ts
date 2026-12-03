@@ -14,6 +14,7 @@ import { Catalog } from './catalog';
 import { openDatabase } from './database/data-source';
 import { Relay } from './relay';
 import { FriendsStore } from './friends-store';
+import { GuildsStore } from './guilds-store';
 import { Store } from './store';
 import { Turns } from './turns';
 import { Verifier } from './verifier';
@@ -27,12 +28,13 @@ async function main(): Promise<void> {
     await catalog.refresh();
     const store = db ? new Store(db, catalog) : null;
     const friends = db ? new FriendsStore(db) : null;
+    const guilds = db ? new GuildsStore(db) : null;
     catalog.watch();
     const verifier = store ? Verifier.create() : null;
     const turns = new Turns();
 
     let relay: Relay | null = null;
-    const app = createApp(apiRouter({ store, friends, verifier, catalog, turns }), () => relay?.counts ?? {});
+    const app = createApp(apiRouter({ store, friends, guilds, verifier, catalog, turns }), () => relay?.counts ?? {});
     const server = createServer(app);
     relay = new Relay(server, { store, turns, catalog });
     server.listen(PORT, () =>
