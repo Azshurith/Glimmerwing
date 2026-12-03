@@ -14,7 +14,7 @@ import { enter } from '@/render/transition';
 import { roundRect } from './emblems';
 import { PieceAtlas } from './kit';
 import { frameCrest, glassPanel, goldRoundFrame, namePlaque } from './roster-screen';
-import { kitCorners, kitDivider, kitPanel, kitPill, kitReady, kitTab, mockBox } from './kit-ui';
+import { kitCorners, kitDivider, kitPanel, kitPill, kitReady, kitTab, mockBox, mockFit } from './kit-ui';
 import type { MockFit } from './kit-ui';
 import kitUrl from '@/../assets/ui/profile-kit.png';
 import goldUrl from '@/../assets/ui/profile-kit-gold.png';
@@ -110,6 +110,30 @@ function tabSwords(ctx: CanvasRenderingContext2D, cx: number, cy: number, w: num
     }
 }
 
+/**
+ * The phone's (tall layout's) Profile, in the same 2x pixels and at the same size as the landscape one, stacked for an
+ * upright screen: the heading beside the page's Back button, the player card laid on its side, the two tabs, and the
+ * record (tiles two across, then the fairies) or the match history (a glass capsule per game) under them.
+ */
+const TALL = {
+    area: [0, 0, 1820, 3000],
+    title: [360, 10, 1100, 200],
+    card: [30, 230, 1760, 830],
+    tabs: [
+        [40, 1100, 850, 140],
+        [930, 1100, 850, 140],
+    ],
+    top: 1290,
+    row: { x: 30, w: 1700, h: 196, pitch: 212 },
+    scroll: 1752,
+} as const;
+
+/** How the phone's Profile sits in a tall view `h` high: filling its width, centred down it above the key hints. */
+function tallProfileFit(h: number): MockFit {
+    const [x0, y0, x1, y1] = TALL.area;
+    return mockFit(C.TALL_W, h, 0, x0, y0, x1, y1, 22);
+}
+
 /** How wide the history's row pieces were cut, in the mockup's pixels. */
 const ROW_W = 2263;
 
@@ -173,7 +197,7 @@ type StagePainter = (map: string, x: number, y: number, w: number, h: number) =>
 const TABS = ['RECORD', 'MATCH HISTORY'] as const;
 
 /** Rows of the match history in view at once in each layout; the list scrolls with the cursor, wheel or bar. */
-export const HISTORY_ROWS = { wide: 7, tall: 6 } as const;
+export const HISTORY_ROWS = { wide: 7, tall: 8 } as const;
 
 /**
  * Where the tabs and the history rows sit, in the screen's design units (`dy` is the tall screen's shift down): to
@@ -224,6 +248,17 @@ export function profileBoxes(
             scroll: mockBox(f, span.scroll, ry + 5, 44, HISTORY_ROWS.wide * MOCK.pitch - 10),
         };
     }
+    if (layout === 'tall' && painted()) {
+        const f = tallProfileFit(h),
+            R = TALL.row;
+        return {
+            tabs: TALL.tabs.map(([x, y, w, hh]) => mockBox(f, x, y, w, hh)),
+            rows: Array.from({ length: HISTORY_ROWS.tall }, (_, i) =>
+                mockBox(f, R.x, TALL.top + i * R.pitch, R.w, R.h),
+            ),
+            scroll: mockBox(f, TALL.scroll, TALL.top, 44, HISTORY_ROWS.tall * R.pitch - 16),
+        };
+    }
     /** The thin scroll bar drawn just right of the rows. */
     const bar = (rows: Box[]): Box => {
         const first = rows[0],
@@ -262,6 +297,10 @@ export class ProfileScreen {
         const tall = layout === 'tall';
         if (!tall && painted()) {
             this.drawPainted(v, t, bleed, stage);
+            return;
+        }
+        if (tall && painted()) {
+            this.drawTall(v, t, h, stage);
             return;
         }
         ctx.save();
@@ -315,6 +354,280 @@ export class ProfileScreen {
             ),
         );
         ctx.restore();
+    }
+
+    /**
+     * The phone's Profile, built from the landscape one's pieces: the painted heading pinned beside the Back button,
+     * the player card on its side, the capsule tabs, then the record or the match history.
+     */
+    private drawTall(v: ProfileView, t: number, h: number, stage?: StagePainter): void {
+        const ctx = this.ctx,
+            W = C.TALL_W,
+            f = tallProfileFit(h);
+        /** Runs `draw` in the mockup's pixels. */
+        const inFit = (draw: () => void) => {
+            ctx.save();
+            ctx.translate(f.x, f.y);
+            ctx.scale(f.s, f.s);
+            draw();
+            ctx.restore();
+        };
+        ctx.save();
+        enter(ctx, 'bg', () => ornateScreen(ctx, t, W, h, 0, '', true));
+        enter(ctx, 'bar', () =>
+            inFit(() => {
+                const [tx, ty, tw, th] = TALL.title;
+                ctx.translate(0, (2 - f.y) / f.s);
+                KIT.draw(ctx, 'title', tx, ty, tw, th);
+                KIT.glint(ctx, 'title', tx, ty, tw, th, t, 0, 7);
+            }),
+        );
+        enter(ctx, 'panels', () => inFit(() => drawPlayerStrip(ctx, v, TALL.card, t)), { dy: 10 });
+        enter(ctx, 'buttons', () =>
+            inFit(() => {
+                this.paintedTab(TALL.tabs[0], 'RECORD', 'record', v.tab !== 'history', t);
+                this.paintedTab(TALL.tabs[1], 'MATCH HISTORY', 'history', v.tab === 'history', t);
+            }),
+        );
+        enter(ctx, 'panels', () =>
+            inFit(() => (v.tab === 'history' ? this.tallHistory(v, t, stage) : this.tallRecord(v, t))),
+        );
+        enter(ctx, 'hint', () =>
+            keyHints(
+                ctx,
+                v.tab === 'history'
+                    ? [
+                          [['◀', '▶'], 'TABS'],
+                          [['▲', '▼'], 'CHOOSE'],
+                          [['ENTER'], 'DETAILS'],
+                          [['ESC'], 'BACK'],
+                      ]
+                    : [
+                          [['◀', '▶'], 'TABS'],
+                          [['ESC'], 'BACK'],
+                      ],
+                W / 2,
+                h - 12,
+                v.touch
+                    ? v.tab === 'history'
+                        ? 'TAP A GAME FOR ITS DETAILS'
+                        : 'TAP MATCH HISTORY FOR YOUR GAMES'
+                    : null,
+            ),
+        );
+        ctx.restore();
+    }
+
+    /**
+     * The phone's Record tab: the landscape tiles two across (the Endless best and the next stage each right across),
+     * then the fairies' heading and their panel of gold rings.
+     */
+    private tallRecord(v: ProfileView, t: number): void {
+        const ctx = this.ctx;
+        const unlocked = v.locked.filter(l => !l).length;
+        const x0 = 40,
+            g = 22,
+            full = 1740,
+            colW = (full - g) / 2,
+            th = 170,
+            row = (i: number) => TALL.top + i * (th + g);
+        const nextStage = STAGES.find(st => st.trophies > v.bestTrophies);
+        const road = nextStage ? (mapById(nextStage.mapId)?.name ?? '').toUpperCase() : 'ALL OPEN';
+        const tiles: [string, string, string, number, number, number][] = [
+            ['trophy', 'WINS', String(v.wins), x0, row(0), colW],
+            ['chain', 'BEST CHAIN', String(v.bestChain), x0 + colW + g, row(0), colW],
+            ['flame', 'FEVERS', String(v.fevers), x0, row(1), colW],
+            ['crown', 'FLAWLESS WINS', String(v.flawless), x0 + colW + g, row(1), colW],
+            ['wings', 'FAIRIES', `${unlocked}/${FAIRIES.length}`, x0, row(2), colW],
+            ['cup', 'TROPHIES', String(v.trophies), x0 + colW + g, row(2), colW],
+            ['clock', 'ENDLESS BEST', clock(v.endlessBest), x0, row(3), full],
+            ['flag', nextStage ? 'NEXT STAGE' : 'TROPHY ROAD', road, x0, row(4), full],
+        ];
+        const gold: [string, string, string] = ['#fff7c2', '#ffd45c', '#ff9a2e'];
+        tiles.forEach(([kind, label, value, x, y, w]) => {
+            glassPanel(ctx, x, y, w, th, 40);
+            tileIcon(ctx, kind, x + 92, y + th / 2, 62, t);
+            ctx.textAlign = 'left';
+            ctx.font = `800 42px ${SANS}`;
+            ctx.fillStyle = '#ffffff';
+            ctx.fillText(label, x + 180, y + 66, w - 210);
+            arcadeText(ctx, value, x + 180, y + 142, kind === 'flag' ? 66 : 84, gold, 'left', w - 220);
+            if (kind === 'flag' && nextStage) {
+                ctx.textAlign = 'right';
+                ctx.font = `800 38px ${SANS}`;
+                ctx.fillStyle = '#e2ccff';
+                ctx.fillText(`AT ${nextStage.trophies}`, x + w - 40, y + 66);
+            }
+            if (kind === 'clock' && v.rank)
+                capsule(ctx, `#${v.rank.rank} OF ${v.rank.players}`, x + w - 340, y + 45, 300, 80);
+        });
+        // The fairies: their heading tag, what unlocks the next, and a panel with a gold ring each.
+        const py = row(5) + 10;
+        const tag = () => pointed(ctx, x0 + 6, py, 400, 86, 30);
+        ctx.fillStyle = '#2a1458';
+        tag();
+        ctx.fill();
+        ctx.strokeStyle = goldGradient(ctx, py, py + 86);
+        ctx.lineWidth = 5;
+        tag();
+        ctx.stroke();
+        tileIcon(ctx, 'wings', x0 + 90, py + 43, 0, t);
+        arcadeText(ctx, 'FAIRIES', x0 + 150, py + 64, 50, ['#fff7d8', '#ffd98a', '#e0a040'], 'left', 230);
+        const next = FAIRIES.find((_, i) => v.locked[i]);
+        ctx.textAlign = 'right';
+        ctx.font = `italic 700 36px ${FONT}`;
+        ctx.fillStyle = next ? '#ffe27a' : '#f0e8ff';
+        ctx.fillText(
+            next ? `Next: ${next.unlock?.hint ?? ''} to unlock ${next.name}` : '✦ Every fairy is unlocked! ✦',
+            x0 + full - 20,
+            py + 56,
+            full - 460,
+        );
+        this.fairyRings(v, x0, py + 104, full, 260, t);
+    }
+
+    /** The fairies' framed panel at (x, y), `w` by `h`, with a gold ring for each (her face, or ? until unlocked). */
+    private fairyRings(v: ProfileView, x0: number, by: number, pw: number, bh: number, t: number): void {
+        const ctx = this.ctx;
+        glassPanel(ctx, x0, by, pw, bh, 56);
+        const n = FAIRIES.length,
+            step = (pw - 60) / n,
+            r = Math.min(104, step * 0.38),
+            y = by + bh / 2;
+        FAIRIES.forEach((fy, i) => {
+            const x = x0 + 30 + step * (i + 0.5),
+                locked = v.locked[i];
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(x, y, r, 0, Math.PI * 2);
+            const bg = ctx.createRadialGradient(x, y - r * 0.3, r * 0.1, x, y, r);
+            bg.addColorStop(0, locked ? '#3a3360' : fy.color);
+            bg.addColorStop(1, locked ? '#141030' : shade(fy.color, 0.3));
+            ctx.fillStyle = bg;
+            ctx.fill();
+            ctx.clip();
+            const p = fy.portrait;
+            if (locked) {
+                ctx.textAlign = 'center';
+                ctx.font = `${r * 0.9}px ${ARCADE}`;
+                ctx.fillStyle = 'rgba(255,226,122,0.85)';
+                ctx.fillText('?', x, y + r * 0.32);
+            } else if (p && p.img.complete && p.img.naturalWidth) {
+                const [fx, fyy, fr] = p.face;
+                ctx.drawImage(p.img, fx - fr, fyy - fr, fr * 2, fr * 2, x - r, y - r, r * 2, r * 2);
+            } else drawFairy(ctx, fy, x, y + r * 0.14, 5.2 * (r / 100), t);
+            ctx.restore();
+            ctx.strokeStyle = '#1a0a10';
+            ctx.lineWidth = 18;
+            ctx.beginPath();
+            ctx.arc(x, y, r + 6, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.strokeStyle = locked ? 'rgba(201,162,74,0.55)' : goldGradient(ctx, y - r, y + r);
+            ctx.lineWidth = locked ? 6 : 11;
+            ctx.stroke();
+        });
+    }
+
+    /**
+     * The phone's Match History tab: a glass capsule per game as in landscape, on two lines (the mode's tag and the
+     * stage's picture, who flew and the details; the result and when on the right), the chosen one glowing, and a
+     * scroll bar.
+     */
+    private tallHistory(v: ProfileView, t: number, stage?: StagePainter): void {
+        const ctx = this.ctx;
+        const { x: rx, w: rw, h: rh, pitch } = TALL.row,
+            top = TALL.top;
+        if (v.message) {
+            ctx.textAlign = 'center';
+            ctx.font = `italic 600 48px ${FONT}`;
+            ctx.fillStyle = 'rgba(239,230,255,0.9)';
+            v.message.split('\n').forEach((l, i) => ctx.fillText(l, rx + rw / 2, top + 140 + i * 64, rw - 40));
+        }
+        const n = HISTORY_ROWS.tall;
+        v.history.slice(v.start, v.start + n).forEach((row, k) => {
+            const y = top + k * pitch,
+                on = v.start + k === v.index;
+            if (on) {
+                ctx.save();
+                ctx.strokeStyle = 'rgba(255,150,255,0.35)';
+                ctx.lineWidth = 22 + 6 * Math.sin(t * 5);
+                roundRect(ctx, rx, y, rw, rh, 60);
+                ctx.stroke();
+                ctx.restore();
+            }
+            glassPanel(ctx, rx, y, rw, rh, 60);
+            if (on) {
+                ctx.strokeStyle = 'rgba(255,214,255,0.95)';
+                ctx.lineWidth = 5;
+                roundRect(ctx, rx + 4, y + 4, rw - 8, rh - 8, 56);
+                ctx.stroke();
+            }
+            // The mode on a tag in its colour, over the stage's picture.
+            const tagX = rx + 34,
+                tagW = 300;
+            ctx.fillStyle = shade(row.color, 0.35);
+            roundRect(ctx, tagX, y + 24, tagW, 66, 33);
+            ctx.fill();
+            ctx.strokeStyle = row.color;
+            ctx.lineWidth = 4;
+            ctx.stroke();
+            ctx.textAlign = 'center';
+            ctx.font = `800 36px ${SANS}`;
+            ctx.fillStyle = '#ffffff';
+            ctx.fillText(row.tag, tagX + tagW / 2, y + 70, tagW - 30);
+            const tx = tagX,
+                ty = y + 104,
+                tw = tagW,
+                tth = 70;
+            if (stage && row.map) {
+                ctx.save();
+                roundRect(ctx, tx, ty, tw, tth, 14);
+                ctx.clip();
+                stage(row.map, tx, ty, tw, tth);
+                ctx.restore();
+            }
+            ctx.strokeStyle = 'rgba(214,170,255,0.8)';
+            ctx.lineWidth = 3;
+            roundRect(ctx, tx, ty, tw, tth, 14);
+            ctx.stroke();
+            // Who flew, the map and numbers.
+            const lx = tagX + tagW + 40,
+                rcol = rx + rw - 40;
+            ctx.textAlign = 'left';
+            ctx.font = `700 50px ${FONT}`;
+            ctx.fillStyle = '#ffffff';
+            ctx.fillText(row.title, lx, y + 80, rcol - lx - 330);
+            ctx.font = `italic 600 38px ${FONT}`;
+            ctx.fillStyle = 'rgba(224,214,255,0.95)';
+            ctx.fillText(row.detail, lx, y + 146, rcol - lx - 330);
+            // The result and when, on the right.
+            const win = row.result.startsWith('WIN');
+            ctx.textAlign = 'right';
+            ctx.font = `52px ${ARCADE}`;
+            ctx.fillStyle = win ? '#c8f55a' : row.tag === 'ENDLESS' ? '#ffd45c' : row.resultColor;
+            ctx.fillText(row.result, rcol, y + 84, 300);
+            ctx.font = `30px ${ARCADE}`;
+            ctx.fillStyle = row.local ? '#ffe27a' : '#e2ccff';
+            ctx.fillText(row.local ? 'THIS DEVICE' : row.when, rcol, y + 146, 300);
+        });
+        if (v.history.length > n) {
+            const x = TALL.scroll,
+                y0 = top,
+                h = n * pitch - 16;
+            ctx.fillStyle = 'rgba(20,10,44,0.8)';
+            roundRect(ctx, x, y0, 44, h, 22);
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(214,170,255,0.6)';
+            ctx.lineWidth = 3;
+            ctx.stroke();
+            const th = Math.max(80, (h * n) / v.history.length);
+            const g = ctx.createLinearGradient(x, 0, x + 44, 0);
+            g.addColorStop(0, '#ffe9a0');
+            g.addColorStop(1, '#e09a2c');
+            ctx.fillStyle = g;
+            roundRect(ctx, x + 8, y0 + ((h - th) * v.start) / (v.history.length - n), 28, th, 14);
+            ctx.fill();
+        }
     }
 
     /**
@@ -448,45 +761,7 @@ export class ProfileScreen {
             py + 56,
             pw - 500,
         );
-        const by = py + 104,
-            bh = 290;
-        glassPanel(ctx, MAIN_L, by, pw, bh, 56);
-        const n = FAIRIES.length,
-            step = (pw - 60) / n,
-            r = Math.min(104, step * 0.38),
-            y = by + bh / 2;
-        FAIRIES.forEach((fy, i) => {
-            const x = MAIN_L + 30 + step * (i + 0.5),
-                locked = v.locked[i];
-            ctx.save();
-            ctx.beginPath();
-            ctx.arc(x, y, r, 0, Math.PI * 2);
-            const bg = ctx.createRadialGradient(x, y - r * 0.3, r * 0.1, x, y, r);
-            bg.addColorStop(0, locked ? '#3a3360' : fy.color);
-            bg.addColorStop(1, locked ? '#141030' : shade(fy.color, 0.3));
-            ctx.fillStyle = bg;
-            ctx.fill();
-            ctx.clip();
-            const p = fy.portrait;
-            if (locked) {
-                ctx.textAlign = 'center';
-                ctx.font = `${r * 0.9}px ${ARCADE}`;
-                ctx.fillStyle = 'rgba(255,226,122,0.85)';
-                ctx.fillText('?', x, y + r * 0.32);
-            } else if (p && p.img.complete && p.img.naturalWidth) {
-                const [fx, fyy, fr] = p.face;
-                ctx.drawImage(p.img, fx - fr, fyy - fr, fr * 2, fr * 2, x - r, y - r, r * 2, r * 2);
-            } else drawFairy(ctx, fy, x, y + r * 0.14, 5.2 * (r / 100), t);
-            ctx.restore();
-            ctx.strokeStyle = '#1a0a10';
-            ctx.lineWidth = 18;
-            ctx.beginPath();
-            ctx.arc(x, y, r + 6, 0, Math.PI * 2);
-            ctx.stroke();
-            ctx.strokeStyle = locked ? 'rgba(201,162,74,0.55)' : goldGradient(ctx, y - r, y + r);
-            ctx.lineWidth = locked ? 6 : 11;
-            ctx.stroke();
-        });
+        this.fairyRings(v, MAIN_L, py + 104, pw, 290, t);
     }
 
     /**
@@ -1169,11 +1444,86 @@ export function drawPlayerCard(
     ctx.stroke();
     frameCrest(ctx, cx, y + 8, t);
     namePlaque(ctx, card.name, ix + 10, iy + ih - 60, iw - 20, 120, 54);
+    cardDetails(ctx, card, x, w, iy + ih + 120);
+    ctx.restore();
+}
+
+/**
+ * The player card laid on its side for a phone, filling `box` (in the current transform's units, which should be
+ * about the landscape card's 2x pixels): the same gold-framed violet card, the fairy's window under its crest on the
+ * left with the name across its foot, and where progress is kept and the Endless top three on the right.
+ */
+export function drawPlayerStrip(
+    ctx: CanvasRenderingContext2D,
+    card: PlayerCard,
+    box: readonly number[],
+    t: number,
+): void {
+    const [x, y, w, h] = box,
+        r = 60;
+    const body = ctx.createLinearGradient(0, y, 0, y + h);
+    body.addColorStop(0, '#2e1658');
+    body.addColorStop(0.5, '#1a0b36');
+    body.addColorStop(1, '#241048');
+    ctx.fillStyle = body;
+    roundRect(ctx, x, y, w, h, r);
+    ctx.fill();
+    goldRoundFrame(ctx, x, y, w, h, r, 16);
+    const fy = FAIRIES[0];
+    const ix = x + 40,
+        iy = y + 64,
+        iw = 560,
+        ih = h - 104,
+        ir = 44,
+        cx = ix + iw / 2;
+    ctx.save();
+    roundRect(ctx, ix, iy, iw, ih, ir);
+    ctx.clip();
+    const bg = ctx.createRadialGradient(cx, iy + ih * 0.45, 30, cx, iy + ih * 0.45, 700);
+    bg.addColorStop(0, fy.color);
+    bg.addColorStop(0.55, shade(fy.color, 0.35));
+    bg.addColorStop(1, '#0d0a24');
+    ctx.fillStyle = bg;
+    ctx.fillRect(ix, iy, iw, ih);
+    ctx.fillStyle = 'rgba(255,255,255,0.12)';
+    for (let i = 0; i < 6; i++) sparkle(ctx, ix + ((i * 290 + t * 70) % iw), iy + ((i * 190) % ih), 10 + (i % 3) * 5);
+    const p = fy.portrait;
+    if (p && p.img.complete && p.img.naturalWidth) {
+        const [sx, sy, sw, sh] = p.panel;
+        const k = Math.max(iw / sw, ih / sh);
+        ctx.drawImage(p.img, sx, sy, sw, sh, cx - (sw * k) / 2, iy, sw * k, sh * k);
+    } else drawFairy(ctx, fy, cx, iy + ih * 0.5 + Math.sin(t * 2.2) * 14, 22, t, 0, false);
+    ctx.strokeStyle = 'rgba(20,6,30,0.45)';
+    ctx.lineWidth = 12;
+    roundRect(ctx, ix, iy, iw, ih, ir);
+    ctx.stroke();
+    ctx.restore();
+    ctx.strokeStyle = goldGradient(ctx, iy, iy + ih);
+    ctx.lineWidth = 6;
+    roundRect(ctx, ix, iy, iw, ih, ir);
+    ctx.stroke();
+    frameCrest(ctx, cx, y + 8, t);
+    namePlaque(ctx, card.name, ix + 10, iy + ih - 60, iw - 20, 120, 54);
+    // The text beside the fairy, a size up on a phone's small screen.
+    const rx = ix + iw + 10,
+        k = 1.3;
+    ctx.save();
+    ctx.translate(rx, y + 96);
+    ctx.scale(k, k);
+    cardDetails(ctx, card, 0, (x + w - rx) / k, 0);
+    ctx.restore();
+}
+
+/**
+ * The card's text under (or beside) the fairy: where progress is kept from `ty` down, a starred divider, then the
+ * Endless top three under their laurelled heading, across the column from `x`, `w` wide.
+ */
+function cardDetails(ctx: CanvasRenderingContext2D, card: PlayerCard, x: number, w: number, ty: number): void {
+    const cx = x + w / 2;
     // Where progress is kept.
     ctx.textAlign = 'center';
     ctx.font = `italic 600 34px ${FONT}`;
     ctx.fillStyle = '#efe6ff';
-    const ty = iy + ih + 120;
     ctx.fillText(
         card.synced ? 'Progress is saved on the game server.' : 'Progress is saved in this browser.',
         cx,
@@ -1234,7 +1584,6 @@ export function drawPlayerCard(
             w - 220,
         );
     }
-    ctx.restore();
 }
 
 /** A crown for place `i` (0 gold, 1 silver, 2 bronze) centred on (x, y), with the place's number on it. */
