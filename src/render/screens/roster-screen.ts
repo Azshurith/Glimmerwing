@@ -7,7 +7,7 @@ import { arcadeText, shade, slanted, sparkle } from '@/render/draw';
 import { ARCADE, FONT } from '@/render/theme';
 import { tallMenuFit } from './menu-fit';
 import { PieceAtlas } from './kit';
-import { kitReady } from './kit-ui';
+import { kitReady, mockBox, mockFit } from './kit-ui';
 import type { MockFit } from './kit-ui';
 import { ROSTER_KIT } from '@/data/roster-kit';
 import kitUrl from '@/../assets/ui/roster-kit.png';
@@ -129,6 +129,28 @@ const MOCK = {
     tray: [900, 1095, 1800, 255],
     meds: { x0: 1200, gap: 195.7, y: 1218 },
 } as const;
+
+/**
+ * The phone's (tall layout's) Characters screen, in the same 2x pixels and at the same size as the landscape one,
+ * stacked for an upright screen: the heading beside the page's Back button, her portrait (with its PREVIEW button),
+ * her blurb, the two stat panels, her four skills, and the fairies' tray.
+ */
+const TALL = {
+    area: [0, 0, 1820, 2800],
+    title: [380, 10, 1300, 163],
+    portrait: [40, 260, 1740, 1110],
+    preview: [1380, 310, 340, 88],
+    blurb: 1520,
+    stats: [1560, 210],
+    skills: { y: 1800, pitch: 168, h: 150 },
+    tray: { y: 2620, x0: 335, gap: 191.7 },
+} as const;
+
+/** How the phone's Characters screen sits in a tall view `h` high: filling its width, centred down it. */
+function tallRosterFit(h: number): MockFit {
+    const [x0, y0, x1, y1] = TALL.area;
+    return mockFit(C.TALL_W, h, 0, x0, y0, x1, y1, 22);
+}
 
 /** Where each part of the painted Characters screen sits in the view, all at one scale. */
 interface RosterFits {
@@ -485,6 +507,10 @@ const PREVIEW_BTN = { x: 172, y: 54, w: 70, h: 18 };
 
 /** The PREVIEW button in view units, for a view `h` tall: the tap target that opens the demo on a phone. */
 export function rosterPreviewButton(h: number = C.TALL_H): { x: number; y: number; w: number; h: number } {
+    if (painted()) {
+        const [x, y, w, hh] = TALL.preview;
+        return mockBox(tallRosterFit(h), x, y, w, hh);
+    }
     const f = tallMenuFit(h),
         b = PREVIEW_BTN;
     return { x: f.x + b.x * f.s, y: (b.y + tallShift(f.h)) * f.s, w: b.w * f.s, h: b.h * f.s };
@@ -513,6 +539,11 @@ export function rosterMedallions(
         return FAIRIES.map((_, i) => ({ x: f.x + (m.x0 + i * m.gap) * f.s, y: f.y + m.y * f.s, r: 80 * f.s }));
     }
     if (layout !== 'tall') return designMedallions('wide');
+    if (painted()) {
+        const f = tallRosterFit(h),
+            T = TALL.tray;
+        return FAIRIES.map((_, i) => ({ x: f.x + (T.x0 + i * T.gap) * f.s, y: f.y + T.y * f.s, r: 80 * f.s }));
+    }
     const f = tallMenuFit(h);
     return designMedallions('tall', tallShift(f.h)).map(m => ({ x: f.x + m.x * f.s, y: m.y * f.s, r: m.r * f.s }));
 }
@@ -743,6 +774,10 @@ export class RosterScreen {
     /** Draw the screen; `bleed` is how far a widened landscape view reaches past each side. */
     draw(v: RosterView, t: number, layout: Layout = 'wide', h: number = C.TALL_H, bleed = 0, demo?: DemoDraw): void {
         const ctx = this.ctx;
+        if (layout === 'tall' && painted()) {
+            this.drawTall(v, t, h, demo);
+            return;
+        }
         ctx.save();
         let H: number = C.VIEW_H,
             dy = 0;
@@ -863,17 +898,142 @@ export class RosterScreen {
     }
 
     /**
+     * The phone's Characters screen, built from the landscape one's pieces: the painted heading pinned beside the Back
+     * button, her portrait (with the PREVIEW button that opens the demo), her blurb, stats and skills, and the tray.
+     */
+    private drawTall(v: RosterView, t: number, h: number, draw?: DemoDraw): void {
+        const ctx = this.ctx,
+            f = tallRosterFit(h),
+            fy = FAIRIES[v.index],
+            locked = v.locked[v.index];
+        /** Runs `fn` in the mockup's pixels. */
+        const inFit = (fn: () => void) => {
+            ctx.save();
+            ctx.translate(f.x, f.y);
+            ctx.scale(f.s, f.s);
+            fn();
+            ctx.restore();
+        };
+        ctx.save();
+        enter(ctx, 'bg', () => ornateScreen(ctx, t, C.TALL_W, h, 0, '', true));
+        enter(ctx, 'bar', () =>
+            inFit(() => {
+                const [x, y, w, hh] = TALL.title;
+                ctx.translate(0, (2 - f.y) / f.s);
+                KIT.draw(ctx, 'title', x, y, w, hh);
+                KIT.glint(ctx, 'title', x, y, w, hh, t, 0.2, 7);
+            }),
+        );
+        enter(ctx, 'panels', () => inFit(() => this.paintedPortrait(fy, locked, t, TALL.portrait)), { dy: 10 });
+        if (!locked)
+            enter(
+                ctx,
+                'buttons',
+                () =>
+                    inFit(() => {
+                        // The PREVIEW button, drawn at its own design size, scaled into its place on the portrait.
+                        const [x, y, w] = TALL.preview,
+                            b = PREVIEW_BTN,
+                            k = w / b.w;
+                        ctx.translate(x, y);
+                        ctx.scale(k, k);
+                        ctx.translate(-b.x, -b.y);
+                        this.previewButton(fy, t);
+                    }),
+                { i: 4 },
+            );
+        enter(ctx, 'panels', () => inFit(() => this.tallInfo(fy, locked, t)), { dy: 10 });
+        const T = TALL.tray;
+        enter(ctx, 'buttons', () => inFit(() => trayBar(ctx, 20, T.y - 118, 1780, 236)));
+        FAIRIES.forEach((other, i) =>
+            enter(
+                ctx,
+                'buttons',
+                () => inFit(() => this.paintedMedallion(other, v.locked[i], T.x0 + i * T.gap, T.y, i === v.index, t)),
+                { i },
+            ),
+        );
+        enter(ctx, 'hint', () =>
+            keyHints(
+                ctx,
+                [
+                    [['◀', '▶'], 'BROWSE'],
+                    [['ESC'], 'BACK'],
+                ],
+                C.TALL_W / 2,
+                h - 12,
+                v.touch ? 'TAP A FAIRY  ·  ◀ BACK' : null,
+            ),
+        );
+        if (v.demoOpen && !locked) {
+            // The demo's pop-up, in the tall layout's design units.
+            const m = tallMenuFit(h);
+            ctx.translate(m.x, 0);
+            ctx.scale(m.s, m.s);
+            this.popup(fy, v, m.h, draw);
+        }
+        ctx.restore();
+    }
+
+    /** The phone's blurb, stat panels and skills: the landscape ones' pieces, the skills' text under their names. */
+    private tallInfo(fy: Fairy, locked: boolean, t: number): void {
+        const ctx = this.ctx;
+        ctx.textAlign = 'center';
+        ctx.font = `italic 600 52px ${FONT}`;
+        ctx.fillStyle = locked ? '#ffe27a' : '#f6f0ff';
+        ctx.fillText(locked ? `To unlock: ${fy.unlock?.hint ?? ''}` : `${fy.blurb}.`, 910, TALL.blurb, 1700);
+        const [sy, sh] = TALL.stats,
+            pw = 860;
+        [40, 920].forEach(x => glassPanel(ctx, x, sy, pw, sh, 56));
+        statsOf(fy).forEach(([label, n, kind], i) => {
+            const px = (i >> 1) === 0 ? 40 : 920,
+                y = sy + (i & 1 ? 145 : 65),
+                x0 = px + 360,
+                bw = (pw - 400) / 5;
+            ctx.save();
+            ctx.translate(px + 70, y);
+            ctx.scale(8, 8);
+            statIcon(ctx, kind, 0, 0);
+            ctx.restore();
+            arcadeText(ctx, label, px + 120, y + 15, 42, ['#ffffff', '#f6efff', '#d8c8ff'], 'left', 230);
+            for (let k = 0; k < 5; k++) {
+                const on = !locked && k < n;
+                ctx.fillStyle = on ? '#6af07a' : 'rgba(255,255,255,0.1)';
+                slanted(x0 + k * bw, y - 17, bw - 12, 34, 12)(ctx);
+                ctx.fill();
+                if (on) {
+                    ctx.fillStyle = 'rgba(255,255,255,0.35)';
+                    slanted(x0 + k * bw + 4, y - 15, bw - 20, 9, 4)(ctx);
+                    ctx.fill();
+                }
+            }
+        });
+        const S = TALL.skills;
+        skillsOf(fy, locked).forEach(([kind, name, text], i) => {
+            const y = S.y + i * S.pitch,
+                cy = y + S.h / 2;
+            glassPanel(ctx, 40, y, 1740, S.h, S.h / 2);
+            skillOrb(ctx, kind, 40 + 76, cy, 62, t);
+            arcadeText(ctx, kind, 210, y + 46, 34, ['#ffffff', '#f6efff', '#d8c8ff'], 'left', 600);
+            arcadeText(ctx, name.toUpperCase(), 210, y + 96, 50, ['#fff3c0', '#ffd45c', '#e08a1c'], 'left', 700);
+            if (text) {
+                ctx.textAlign = 'left';
+                ctx.font = `italic 600 40px ${FONT}`;
+                ctx.fillStyle = 'rgba(239,230,255,0.9)';
+                ctx.fillText(`${text}.`, 210, y + 136, 1520);
+            }
+        });
+    }
+
+    /**
      * Her portrait in a frame drawn in code (so it stays smooth at any size and the picture sits exactly inside it): a
      * glowing gold rounded frame with a dark outline and a bright inner edge, a star crest on top, and a violet plaque
-     * across its foot with her name.
+     * across its foot with her name; in `box` (the landscape one's place by default), in the mockup's pixels.
      */
-    private paintedPortrait(fy: Fairy, locked: boolean, t: number): void {
+    private paintedPortrait(fy: Fairy, locked: boolean, t: number, box: readonly number[] = [172, 190, 768, 900]): void {
         const ctx = this.ctx;
         // The frame's box and its border, in the mockup's pixels.
-        const x = 172,
-            y = 190,
-            w = 768,
-            h = 900,
+        const [x, y, w, h] = box,
             r = 72,
             b = 20;
         const ix = x + b,
@@ -912,7 +1072,9 @@ export class RosterScreen {
         goldRoundFrame(ctx, x, y, w, h, r, b);
         frameCrest(ctx, x + w / 2, y + 4, t);
         const name = locked ? 'LOCKED' : fy.name.toUpperCase();
-        namePlaque(ctx, name, x + 40, y + h - 70, w - 80, 140, 80);
+        // The plaque across her foot, no wider than the landscape one's.
+        const pw = Math.min(w - 80, 760);
+        namePlaque(ctx, name, x + (w - pw) / 2, y + h - 70, pw, 140, 80);
     }
 
     /** Her blurb, the stat panels with her bars, and her four skills: panels, icons and orbs all drawn in code. */
