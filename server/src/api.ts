@@ -370,7 +370,8 @@ export function apiRouter({ store, friends, verifier, catalog, turns }: ApiDeps)
 
     // Friends: presence, the list, requests, blocks, favourites, gifts and private messages.
     api.post('/me/presence', small, (req, res) => {
-        const where = String(body(req).where ?? '');
+        const w = body(req).where,
+            where = typeof w === 'string' ? w : '';
         checkIn(me(res).id, where === 'lobby' || where === 'match' ? where : 'online');
         res.json({ ok: true });
     });
@@ -378,7 +379,8 @@ export function apiRouter({ store, friends, verifier, catalog, turns }: ApiDeps)
         res.json(await social().list(me(res).id));
     });
     api.post('/me/friends', small, async (req, res) => {
-        const q = String(body(req).query ?? '').slice(0, 40);
+        const raw = body(req).query,
+            q = (typeof raw === 'string' || typeof raw === 'number' ? String(raw) : '').slice(0, 40);
         if (!q.trim()) throw new HttpError(400, 'Type a name or an ID');
         const f = social(),
             found = await f.find(q);
@@ -429,7 +431,9 @@ export function apiRouter({ store, friends, verifier, catalog, turns }: ApiDeps)
             them = other(req),
             f = social();
         if (!(await f.areFriends(id, them))) throw new HttpError(403, 'You can only message friends');
-        res.json(await f.direct(id, them, channel, int(req.query.after, 0, Number.MAX_SAFE_INTEGER), limitOf(req, 50, 100)));
+        res.json(
+            await f.direct(id, them, channel, int(req.query.after, 0, Number.MAX_SAFE_INTEGER), limitOf(req, 50, 100)),
+        );
     });
     api.post('/me/direct/:id', small, async (req, res) => {
         const channel = await db().channelId('direct');

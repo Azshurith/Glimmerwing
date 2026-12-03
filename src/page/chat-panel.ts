@@ -1,5 +1,6 @@
-// The lobby's chat panel (#chat in index.template.html): World chat for now, with tabs for the channels coming
-// next (Friends, Lobby, Guild). Each message shows its writer's avatar in their frame, and sits in their bubble;
+// The lobby's chat panel (#chat in index.template.html): World chat, and private messages with friends on the
+// Friends tab (a row of friends to pick from, then the conversation), with tabs for the channels coming next (Lobby,
+// Guild). Each message shows its writer's avatar in their frame, and sits in their bubble;
 // Style opens a picker for the player's own (any fairy they've unlocked; frames and bubbles open on the trophy road,
 // see data/looks.ts). It asks the server for new messages every few seconds while the lobby shows (more often while
 // the panel's open), so the lobby's ticker has the latest lines too, and sends what the player types.
@@ -28,7 +29,6 @@ interface ChatPanelDeps {
 
 /** What the channels still to come say when their tab is picked. */
 const SOON: Record<string, string> = {
-    friends: 'Messages with your friends are coming with friends.',
     lobby: 'Lobby chat is coming for online rooms.',
     guild: 'Guild chat is coming with guilds.',
 };
@@ -115,6 +115,15 @@ export function initChatPanel(d: ChatPanelDeps): { sync: () => void } {
     css.textContent = lookStyles();
     document.head.append(css);
     let messages: ChatMessage[] = [];
+    /** The friend whose private conversation shows (null: World chat), its messages, and the newest one's id. */
+    let friend: number | null = null;
+    let direct: ChatMessage[] = [];
+    let directLast = 0;
+    /** The row of friends to pick from on the Friends tab. */
+    const picker = document.createElement('div');
+    picker.className = 'chat-friends';
+    picker.hidden = true;
+    log.before(picker);
     let last = 0,
         timer = 0,
         busy = false,
@@ -129,17 +138,80 @@ export function initChatPanel(d: ChatPanelDeps): { sync: () => void } {
         noteTimer = window.setTimeout(() => (note.textContent = ''), 4000);
     };
 
-    /** Add messages to the log (and the lobby's ticker), scrolling to the newest if the log was at the bottom. */
+    /** Show `got` (new messages of the conversation showing) at the foot of the log. */
+    const show = (fresh: ChatMessage[]) => {
+        const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 24;
+        for (const m of fresh) log.append(messageItem(m.name, m.body, m.look, m.at, m.playerId === d.account.id));
+        while (log.children.length > KEEP) log.firstElementChild?.remove();
+        if (atBottom || fresh.some(m => m.playerId === d.account.id)) log.scrollTop = log.scrollHeight;
+    };
+
+    /** Add World chat's messages (and the lobby's ticker), showing them while World chat is open. */
     const add = (got: ChatMessage[]) => {
         const fresh = got.filter(m => m.id > last);
         if (!fresh.length) return;
         last = fresh[fresh.length - 1].id;
         messages = [...messages, ...fresh].slice(-KEEP);
         d.game.chatLines = messages.slice(-4).map(m => ({ name: m.name, body: m.body }));
-        const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 24;
-        for (const m of fresh) log.append(messageItem(m.name, m.body, m.look, m.at, m.playerId === d.account.id));
-        while (log.children.length > KEEP) log.firstElementChild?.remove();
-        if (atBottom || fresh.some(m => m.playerId === d.account.id)) log.scrollTop = log.scrollHeight;
+        if (friend === null) show(fresh);
+    };
+
+    /** Add messages of the private conversation open. */
+    const addDirect = (got: ChatMessage[]) => {
+        const fresh = got.filter(m => m.id > directLast);
+        if (!fresh.length) return;
+        directLast = fresh[fresh.length - 1].id;
+        direct = [...direct, ...fresh].slice(-KEEP);
+        show(fresh);
+    };
+
+    /** Fill the log again with the conversation showing (World chat, or the friend's). */
+    const refill = () => {
+        log.replaceChildren();
+        show(friend === null ? messages : direct);
+        log.scrollTop = log.scrollHeight;
+    };
+
+    /** Mark the tab of the conversation showing (World or Friends). */
+    const markTab = () => {
+        for (const tab of root.querySelectorAll<HTMLButtonElement>('.chat-tab'))
+            tab.setAttribute('aria-selected', String(tab.dataset.ch === (friend === null ? 'world' : 'friends')));
+    };
+
+    /** The row of friends to message, the one talking lit. */
+    const drawPicker = () => {
+        const friends = d.account.friends?.friends ?? [];
+        picker.replaceChildren(
+            ...friends.map(f => {
+                const b = document.createElement('button');
+                b.type = 'button';
+                b.className = 'chat-friend';
+                b.setAttribute('aria-pressed', String(f.id === friend));
+                const name = document.createElement('small');
+                name.textContent = f.name;
+                b.append(avatar(f.avatar, 'gold'), name);
+                b.addEventListener('click', () => openFriend(f.id));
+                return b;
+            }),
+        );
+    };
+
+    /** Open the private conversation with a friend (or World chat, for null). */
+    const openFriend = (id: number | null) => {
+        if (id !== friend) {
+            friend = id;
+            direct = [];
+            directLast = 0;
+        }
+        picker.hidden = id === null;
+        const f = d.account.friends?.friends.find(x => x.id === id);
+        input.placeholder =
+            id === null ? 'Say something to everyone…' : f ? `Message ${f.name}…` : 'Message your friend…';
+        markTab();
+        drawPicker();
+        showStyle(false);
+        refill();
+        void poll();
     };
 
     /** Ask the server for World chat's messages newer than the last one here. */
@@ -149,6 +221,18 @@ export function initChatPanel(d: ChatPanelDeps): { sync: () => void } {
         busy = true;
         try {
             add(await apiCall<ChatMessage[]>(base, 'GET', `/chat/world?after=${last}&limit=50`));
+            const token = d.account.token;
+            if (friend !== null && token) {
+                const who = friend;
+                const got = await apiCall<ChatMessage[]>(
+                    base,
+                    'GET',
+                    `/me/direct/${who}?after=${directLast}&limit=50`,
+                    undefined,
+                    token,
+                );
+                if (who === friend) addDirect(got);
+            }
         } catch {
             /* try again next time */
         } finally {
@@ -286,10 +370,18 @@ export function initChatPanel(d: ChatPanelDeps): { sync: () => void } {
         showStyle(false);
         send.disabled = true;
         try {
-            const m = await apiCall<ChatMessage>(base, 'POST', '/chat/world', { body: text }, token);
+            const to = friend;
+            const m = await apiCall<ChatMessage>(
+                base,
+                'POST',
+                to === null ? '/chat/world' : `/me/direct/${to}`,
+                { body: text },
+                token,
+            );
             input.value = '';
             await poll();
-            add([m]);
+            if (to === null) add([m]);
+            else if (to === friend) addDirect([m]);
         } catch (err) {
             say(err instanceof ApiError ? err.message : "Couldn't reach the game server.");
         } finally {
@@ -301,9 +393,14 @@ export function initChatPanel(d: ChatPanelDeps): { sync: () => void } {
 
     for (const tab of root.querySelectorAll<HTMLButtonElement>('.chat-tab')) {
         tab.addEventListener('click', () => {
-            const soon = SOON[tab.dataset.ch ?? ''];
+            const ch = tab.dataset.ch ?? '';
+            const soon = SOON[ch];
             if (soon) say(soon);
-            else showStyle(false);
+            else if (ch === 'friends') {
+                const friends = d.account.friends?.friends ?? [];
+                if (!friends.length) say('Add friends on the Friends board to message them.');
+                else openFriend(friend ?? friends[0].id);
+            } else openFriend(null);
         });
     }
     styleBtn.addEventListener('click', () => showStyle(!!stylePane.hidden));
@@ -318,6 +415,12 @@ export function initChatPanel(d: ChatPanelDeps): { sync: () => void } {
 
     return {
         sync() {
+            // A friend's chat button: straight to their conversation.
+            if (d.game.chatDirect !== null) {
+                const id = d.game.chatDirect;
+                d.game.chatDirect = null;
+                openFriend(id);
+            }
             const inLobby = d.game.phaseName === 'modes';
             const open = inLobby && d.game.chatOpen;
             if (inLobby !== polling) {
@@ -332,7 +435,13 @@ export function initChatPanel(d: ChatPanelDeps): { sync: () => void } {
                 root.hidden = false;
                 const can = !!d.account.apiBase;
                 input.disabled = send.disabled = !can;
-                input.placeholder = can ? 'Say something to everyone…' : 'Chat needs the game server';
+                const f = d.account.friends?.friends.find(x => x.id === friend);
+                input.placeholder = !can
+                    ? 'Chat needs the game server'
+                    : friend === null
+                      ? 'Say something to everyone…'
+                      : `Message ${f?.name ?? 'your friend'}…`;
+                if (friend !== null) drawPicker();
                 showStyle(false);
                 log.scrollTop = log.scrollHeight;
                 void poll();

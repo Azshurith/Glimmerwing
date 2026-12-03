@@ -67,6 +67,14 @@ export interface LobbyMode {
     ribbon: string;
 }
 
+/** A friend in the lobby's panel: name, avatar, and where they are in words and colour. */
+export interface LobbyFriend {
+    name: string;
+    avatar: string;
+    status: string;
+    statusColor: string;
+}
+
 /** What the lobby (the main menu) shows. */
 export interface LobbyView {
     touch: boolean;
@@ -101,6 +109,11 @@ export interface LobbyView {
     chatOpen: boolean;
     /** Whether the friends panel is pulled out. */
     friendsOpen: boolean;
+    /** The friends the panel lists (online first), how many are online of how many, and requests waiting. */
+    friends: LobbyFriend[];
+    friendsOnline: number;
+    friendsTotal: number;
+    requests: number;
 }
 
 /** What the Characters screen shows: the fairy in view, which fairies are still locked, and the input device. */
@@ -174,6 +187,52 @@ export interface RankingView {
     players: number;
     /** A line shown in the list's place while it's loading, empty, or the board doesn't exist yet. */
     message: string;
+    /** The Friends board, when it's showing. */
+    friends: FriendsView | null;
+}
+
+/** Which page of the Friends board is showing: the list, adding someone, requests to answer, or who's blocked. */
+export type FriendsPage = 'list' | 'add' | 'requests' | 'blocked';
+
+/** A line on the Friends board: who, their level, where they are (or what the line is: a request, a block). */
+export interface FriendLine {
+    id: number;
+    name: string;
+    avatar: string;
+    level: number;
+    /** What's said about them, and its colour: Online, In Match, Offline (2h ago), Sent 3m ago… */
+    status: string;
+    statusColor: string;
+    favorite: boolean;
+    giftSent: boolean;
+}
+
+/** What the Friends board draws. */
+export interface FriendsView {
+    page: FriendsPage;
+    /** The lines of the page showing (filtered and sorted), the first in view, and the keyboard's cursor. */
+    lines: FriendLine[];
+    start: number;
+    cursor: number;
+    /** The ⋯ menu, when open: whose line it's on (an index into `lines`), its items and the one lit. */
+    menu: { line: number; items: string[]; index: number } | null;
+    /** How many friends of how many, and how many requests are waiting. */
+    count: number;
+    max: number;
+    requests: number;
+    /** How the list is sorted, and what's typed in the search or add box. */
+    sort: string;
+    text: string;
+    /** A line of news (a request sent, a gift gone…), and whether it's good news. */
+    note: string;
+    noteGood: boolean;
+    /** The player's own friend code and stardust (null and 0 with no server). */
+    code: number | null;
+    stardust: number;
+    /** A line or two in the list's place (loading, no server, nobody here yet). */
+    message: string;
+    /** Whether the page's own input lies over the text box (then the box is drawn empty under it). */
+    live: boolean;
 }
 
 /** One game in Profile's match history. */

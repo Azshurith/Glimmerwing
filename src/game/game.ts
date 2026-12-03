@@ -7,6 +7,8 @@ import type { Net } from '@/net/net';
 import type { Renderer } from '@/render/renderer';
 import { medallionAt, SELECT_COLS } from '@/render/screens/select-screen';
 import {
+    friendButtons,
+    friendRows,
     inTile,
     LOBBY_NAV,
     LOBBY_QUICK,
@@ -51,6 +53,9 @@ import type {
     MatchTab,
     ProfileTab,
     Placement,
+    FriendStatus,
+    FriendsPage,
+    LobbyFriend,
     RankingTab,
     RankingView,
     RankRow,
@@ -83,6 +88,7 @@ import {
 } from './replay';
 import { HISTORY_ROWS, profileBoxes } from '@/render/screens/profile-screen';
 import { RANKING_TABS, rankingBoxes } from '@/render/screens/ranking-screen';
+import { FriendsBoard } from './friends-board';
 import { GRAPHS, MATCH_TABS, matchBoxes } from '@/render/screens/match-screen';
 import { fromSide, matchStats } from './match-stats';
 
@@ -343,6 +349,16 @@ export class Game {
     private endlessRank: EndlessRank | null = null;
     /** The player's account on the game server: progress and settings are copied there, results reported. */
     readonly account = new Account();
+    /** The Friends board of the Ranking screen. */
+    private friendsBoard = new FriendsBoard(
+        this.account,
+        s => this.ui(s),
+        id => this.openDirect(id),
+    );
+    /** When the lobby last fetched the friends (game time; −1 to fetch at once). */
+    private lobbyFriendsAt = -1;
+    /** The friend the chat panel should open a private conversation with (the page takes it, then clears it). */
+    chatDirect: number | null = null;
     /** Records the match being played (VS CPU, 2 Players, Endless) so it can be watched again. */
     private recorder: Recorder | null = null;
     /** The replay being watched, if any: its seeds and controls drive the rounds in place of the players. */
@@ -1005,10 +1021,11 @@ export class Game {
         this.ui('tick');
     }
 
-    /** Open the Ranking screen on the global board, scrolled to the top, and fetch the ranking. */
-    openRanking(): void {
+    /** Open the Ranking screen on a board (the global one unless said; the Friends board on `page`), and fetch it. */
+    openRanking(tab: RankingTab = 'global', page?: FriendsPage): void {
         this.phase = 'ranking';
-        this.rankingTab = 'global';
+        this.rankingTab = tab;
+        if (tab === 'friends') this.friendsBoard.open(page);
         this.rankingStart = 0;
         this.rankingBar = false;
         this.rankingSwipe = null;
@@ -1043,9 +1060,7 @@ export class Game {
                   me: true,
               };
         let message = '';
-        if (this.rankingTab === 'friends')
-            message = 'Friends are on their way.\nOnce you can add them, see how you stack up here.';
-        else if (this.rankingTab === 'guild') message = 'Guilds are coming soon.\nRise through the ranks together.';
+        if (this.rankingTab === 'guild') message = 'Guilds are coming soon.\nRise through the ranks together.';
         else if (this.rankingTab === 'season')
             message = 'Seasons are coming soon.\nEach one will crown its own champions.';
         else if (!r)
@@ -1062,7 +1077,53 @@ export class Game {
             me,
             players: this.rankingTab === 'global' ? (r?.players ?? 0) : 0,
             message,
+            friends: this.rankingTab === 'friends' ? this.friendsBoard.view(this.friendsInput !== null) : null,
         };
+    }
+
+    /**
+     * Where the page should lay its text input over the Friends board (in view units), what it holds and its hint;
+     * null when there's no text box showing.
+     */
+    get friendsInput(): { box: { x: number; y: number; w: number; h: number }; value: string; hint: string } | null {
+        if (this.phase !== 'ranking' || this.rankingTab !== 'friends') return null;
+        return this.friendsBoard.field(this.r.layout, this.r.viewH, this.r.viewX);
+    }
+
+    /** What's typed into the Friends board's text input. */
+    setFriendsText(v: string): void {
+        this.friendsBoard.setText(v);
+    }
+
+    /** Enter in the Friends board's add box: ask that player to be friends. */
+    submitFriend(): void {
+        if (this.friendsBoard.page === 'add') void this.friendsBoard.submit();
+    }
+
+    /** Open the lobby's chat panel on a private conversation with a friend. */
+    openDirect(id: number): void {
+        this.phase = 'modes';
+        this.chatDirect = id;
+        this.chatOpen = true;
+        this.ui('ok');
+    }
+
+    /** The friends the lobby's panel lists: online first, then by name. */
+    private lobbyFriends(): LobbyFriend[] {
+        const order = { online: 0, lobby: 1, match: 2, offline: 3 };
+        const words = { online: 'Online', lobby: 'In Lobby', match: 'In Match', offline: 'Offline' };
+        const colors = { online: '#5be35b', lobby: '#ffd45c', match: '#ffd45c', offline: '#b9a8d8' };
+        return [...(this.account.friends?.friends ?? [])]
+            .sort((a, b) => order[a.status] - order[b.status] || a.name.localeCompare(b.name))
+            .map(f => ({ name: f.name, avatar: f.avatar, status: words[f.status], statusColor: colors[f.status] }));
+    }
+
+    /** Where the player is, for their friends: in the lobby, in the other menus, or in a match. */
+    get presence(): FriendStatus {
+        if (this.phase === 'modes') return 'lobby';
+        return MENU_PHASES.includes(this.phase) && this.phase !== 'select' && this.phase !== 'mapselect'
+            ? 'online'
+            : 'match';
     }
 
     /**
@@ -1070,6 +1131,11 @@ export class Game {
      * or a swipe on the list scroll it. Esc goes back to the lobby.
      */
     private stepRanking(pr: Set<string>): void {
+        if (
+            this.rankingTab === 'friends' &&
+            this.friendsBoard.step(pr, this.input, this.r.layout, this.r.viewH, this.r.viewX)
+        )
+            return;
         if (pr.has('Escape')) {
             this.backToMenu();
             return;
@@ -1079,11 +1145,13 @@ export class Game {
         let tab = RANKING_TABS.indexOf(this.rankingTab);
         const n = RANKING_TABS.length;
         if (['ArrowLeft', 'KeyA', 'KeyQ'].some(k => pr.has(k))) tab = (tab + n - 1) % n;
-        if (['ArrowRight', 'KeyD', 'KeyE'].some(k => pr.has(k)) || pr.has('Tab')) tab = (tab + 1) % n;
+        if (['ArrowRight', 'KeyD', 'KeyE'].some(k => pr.has(k)) || (pr.has('Tab') && this.rankingTab !== 'friends'))
+            tab = (tab + 1) % n;
         const onTab = tap ? boxes.tabs.findIndex(b => inBox(tap, b)) : -1;
         if (onTab >= 0) tab = onTab;
         if (RANKING_TABS[tab] !== this.rankingTab) {
             this.rankingTab = RANKING_TABS[tab];
+            if (this.rankingTab === 'friends') this.friendsBoard.open();
             this.rankingStart = 0;
             this.ui('tick');
             return;
@@ -1842,6 +1910,21 @@ export class Game {
             else this.phase = 'title';
             this.ui('tick');
             return;
+        }
+        // Friends: fetched now and then while the lobby shows; the panel's buttons and lines open the Friends board.
+        if (this.time - this.lobbyFriendsAt > 30 || this.lobbyFriendsAt < 0) {
+            this.lobbyFriendsAt = this.time;
+            void this.account.refreshFriends();
+        }
+        if (tap && !this.chatOpen && (lay.friendsTab === null || this.friendsOpen) && inBox(tap, lay.friends)) {
+            const button = friendButtons(lay.friends).findIndex(b => inBox(tap, b));
+            const onLine = friendRows(lay.friends, this.lobbyFriends().length).some(b => inBox(tap, b));
+            if (button >= 0 || onLine) {
+                this.friendsOpen = false;
+                this.openRanking('friends', button >= 0 ? (['list', 'add', 'requests'] as const)[button] : 'list');
+                this.ui('ok');
+                return;
+            }
         }
         if (pr.has('KeyT') || (tap && !this.chatOpen && inBox(tap, lay.ticker))) {
             this.setChatOpen(!this.chatOpen);
@@ -3004,6 +3087,10 @@ export class Game {
                         chat: this.chatLines,
                         chatOpen: this.chatOpen,
                         friendsOpen: this.friendsOpen,
+                        friends: this.lobbyFriends(),
+                        friendsOnline: (this.account.friends?.friends ?? []).filter(f => f.status !== 'offline').length,
+                        friendsTotal: this.account.friends?.friends.length ?? 0,
+                        requests: this.account.friends?.incoming.length ?? 0,
                     },
                     this.time,
                 );

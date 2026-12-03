@@ -369,7 +369,13 @@ export class Account {
             return;
         }
         try {
-            this.friends = await apiCall<FriendsResponse>(this.base, 'GET', '/me/friends', undefined, this.stored.token);
+            this.friends = await apiCall<FriendsResponse>(
+                this.base,
+                'GET',
+                '/me/friends',
+                undefined,
+                this.stored.token,
+            );
             this.friendsFailed = false;
         } catch {
             this.friendsFailed = !this.friends;

@@ -129,15 +129,13 @@ export class FriendsStore {
         });
         return {
             code: id,
-            friends: friends.map(
-                (x): FriendEntry => ({
-                    ...person(x),
-                    status: statusOf(Number(x.id)),
-                    seen: iso(x.seen_at),
-                    favorite: !!Number(x.favorite),
-                    giftSent: x.gift != null,
-                }),
-            ),
+            friends: friends.map((x): FriendEntry => ({
+                ...person(x),
+                status: statusOf(Number(x.id)),
+                seen: iso(x.seen_at),
+                favorite: !!Number(x.favorite),
+                giftSent: x.gift != null,
+            })),
             incoming: incoming.map(request),
             outgoing: outgoing.map(request),
             blocked: blocked.map(person),
@@ -236,10 +234,12 @@ export class FriendsStore {
     async gift(id: number, to: number): Promise<{ stardust: number }> {
         if (!(await this.areFriends(id, to))) throw new HttpError(403, 'You can only send gifts to friends');
         try {
-            await this.rows(
-                'INSERT INTO players_gifts (player_id, to_player_id, day, stardust) VALUES (?, ?, ?, ?)',
-                [id, to, today(), GIFT_STARDUST],
-            );
+            await this.rows('INSERT INTO players_gifts (player_id, to_player_id, day, stardust) VALUES (?, ?, ?, ?)', [
+                id,
+                to,
+                today(),
+                GIFT_STARDUST,
+            ]);
         } catch (e) {
             if ((e as { code?: string }).code === 'ER_DUP_ENTRY')
                 throw new HttpError(409, 'You already sent them a gift today');
