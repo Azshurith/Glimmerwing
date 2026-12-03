@@ -129,8 +129,9 @@ function edgePoint(x: number, y: number, w: number, h: number, s: number): [numb
 /**
  * A spark of light travelling round and round the outline of a shape drawn in code, its tail fading behind it, like
  * light running along a gold edge: only the border catches it, never the face, and only one stretch of it at a time.
- * It goes round at an even pace along the edge (a lap takes about `period` × 1.4 seconds, so never less than 7) and
- * `phase` puts each shape's spark at its own place. `trace` traces the shape (beginning its own path), which bounds
+ * It goes round once at an even pace along the edge (a lap takes about `period` × 1.4 seconds, so never less than 7),
+ * fading slowly out over the second half of the lap, then rests three or four seconds before setting off again;
+ * `phase` puts each shape's spark at its own place in that cycle. `trace` traces the shape (beginning its own path), which bounds
  * the box (x, y, w, h).
  */
 export function shine(
@@ -145,9 +146,19 @@ export function shine(
     period = 6,
 ): void {
     if (w <= 0 || h <= 0 || !('createConicGradient' in ctx)) return;
-    const lap = Math.max(7, period * 1.4);
+    // One lap, then a rest of a few seconds before the next: the spark comes up as it sets off, runs at full strength,
+    // and from halfway round fades slowly away, gone by the time it's back where it began.
+    const lap = Math.max(7, period * 1.4),
+        rest = 3 + (period % 2);
+    const cycle = (((t + phase * 1.7) % (lap + rest)) + lap + rest) % (lap + rest);
+    if (cycle >= lap) return;
+    const along = cycle / lap;
+    const fadeIn = Math.min(1, along / 0.08),
+        fadeOut = along < 0.5 ? 1 : Math.pow(1 - (along - 0.5) / 0.5, 1.5);
+    const strength = fadeIn * fadeOut;
+    if (strength < 0.01) return;
     const p = 2 * (w + h),
-        head = (((t + phase * 1.7) / lap) % 1) * p,
+        head = along * p,
         tail = p * 0.24;
     const cx = x + w / 2,
         cy = y + h / 2;
@@ -184,10 +195,10 @@ export function shine(
     ctx.lineJoin = 'round';
     // A soft glow along the edge, then the bright line on it.
     trace();
-    ctx.strokeStyle = g(0.3);
+    ctx.strokeStyle = g(0.3 * strength);
     ctx.lineWidth = lw * 3;
     ctx.stroke();
-    ctx.strokeStyle = g(0.9);
+    ctx.strokeStyle = g(0.9 * strength);
     ctx.lineWidth = lw;
     ctx.stroke();
     ctx.restore();
