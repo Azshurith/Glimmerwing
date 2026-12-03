@@ -19,38 +19,90 @@ import { goldEdge } from './lobby-screen';
 import { shine } from './kit';
 import { tracedPlate, tracedStar, tracedTitle } from './traced';
 
+/** A traced card's shape, from its middle: its frame's box (chosen, and not), its window, and its name pill's line. */
+interface CardGeom {
+    on: readonly number[];
+    off: readonly number[];
+    window: readonly number[];
+    name: number;
+}
+
 /**
- * The painted landscape map select's layout, in its mockup's 2x pixels: the heading, the trophies plate, the cards'
- * middles and pitch, a card's frame and window (from its middle), and the hint bar.
+ * A traced map select's layout, in its mockup's 2x pixels: the heading, the trophies plate, each card's middle and
+ * shape, and the hint bar.
  */
-const MOCK = {
-    // Centred on the cards (the trophies plate stands out to the right, as Back does to the left).
-    area: [60, 20, 3524, 1722],
-    title: [920, 20, 1760, 190],
-    trophies: [3040, 56, 484, 140],
-    cards: { x0: 738, dx: 704, y0: 566, dy: 644 },
-    // A card's frame (on, off) and window, from the card's middle.
+interface MapMock {
+    area: readonly number[];
+    title: readonly number[];
+    trophies: readonly number[];
+    card: (i: number) => { x: number; y: number; g: CardGeom };
+    hint: readonly number[];
+}
+
+/** The landscape cards' shape: every card alike. */
+const WIDE_CARD: CardGeom = {
     on: [-358, -326, 715, 653],
     off: [-352, -326, 705, 653],
     window: [-308, -276, 624, 410],
     name: 236,
+};
+
+/** The landscape map select's layout, after its painted mockup: the cards in rows of four, Random first. */
+const MOCK: MapMock = {
+    // Centred on the cards (the trophies plate stands out to the right, as Back does to the left).
+    area: [60, 20, 3524, 1722],
+    title: [920, 20, 1760, 190],
+    trophies: [3040, 56, 484, 140],
+    card: i => ({ x: 738 + (i % MAP_COLS.wide) * 704, y: 566 + Math.floor(i / MAP_COLS.wide) * 644, g: WIDE_CARD }),
     hint: [550, 1566, 2490, 156],
-} as const;
+};
 
-/** How the painted map select sits in a widened landscape view `bleed` past each side. */
-function mapSelectFit(bleed: number): MockFit {
-    const [x0, y0, x1, y1] = MOCK.area;
-    return mockFit(C.VIEW_W, C.VIEW_H, bleed, x0, y0, x1, y1, 2);
+/** The phone's map cards: two across. */
+const TALL_CARD: CardGeom = {
+    on: [-436, -290, 872, 580],
+    off: [-430, -290, 860, 580],
+    window: [-386, -246, 772, 300],
+    name: 156,
+};
+/** The phone's Random card, right across the top. */
+const TALL_RANDOM: CardGeom = {
+    on: [-886, -210, 1772, 420],
+    off: [-880, -210, 1760, 420],
+    window: [-836, -166, 1672, 180],
+    name: 116,
+};
+
+/**
+ * The phone's (tall layout's) map select: the same pieces at the same size, the heading clear of the page's Back
+ * button, your trophies under it, Random across the top and the maps two by two under it.
+ */
+const TALL_MOCK: MapMock = {
+    area: [0, 0, 1820, 3500],
+    title: [330, 10, 1480, 190],
+    trophies: [660, 220, 500, 130],
+    card: i =>
+        i === 0
+            ? { x: 910, y: 600, g: TALL_RANDOM }
+            : { x: 455 + ((i - 1) % 2) * 910, y: 1150 + Math.floor((i - 1) / 2) * 600, g: TALL_CARD },
+    hint: [100, 3330, 1620, 140],
+};
+
+/** Which traced layout a view takes: the landscape one, or the phone's. */
+const mockFor = (layout: Layout): MapMock => (layout === 'tall' ? TALL_MOCK : MOCK);
+
+/**
+ * How the traced map select sits in the view: in a widened landscape view `bleed` past each side, or in a tall view
+ * `h` high (filling its width, centred down it).
+ */
+function mapSelectFit(bleed: number, layout: Layout = 'wide', h: number = C.TALL_H): MockFit {
+    const [x0, y0, x1, y1] = mockFor(layout).area;
+    return layout === 'tall'
+        ? mockFit(C.TALL_W, h, 0, x0, y0, x1, y1, 2)
+        : mockFit(C.VIEW_W, C.VIEW_H, bleed, x0, y0, x1, y1, 2);
 }
 
-/** Whether landscape map select is drawn to its mockup's layout (always: its pieces are traced in code). */
+/** Whether map select is drawn to its traced layout (always: its pieces are drawn in code). */
 const painted = () => true;
-
-/** Card `i`'s middle in the painted layout, in its mockup's pixels. */
-function paintedCard(i: number): { x: number; y: number } {
-    const c = MOCK.cards;
-    return { x: c.x0 + (i % MAP_COLS.wide) * c.dx, y: c.y0 + Math.floor(i / MAP_COLS.wide) * c.dy };
-}
 
 /** Draws map `map`'s live scenery into the box (x, y, w, h), in the screen's design units. */
 export type MapPreviewDraw = (map: MapTheme, x: number, y: number, w: number, h: number) => void;
@@ -101,11 +153,12 @@ export function mapCards(
     h: number = C.TALL_H,
     bleed = 0,
 ): { x: number; y: number; w: number; h: number }[] {
-    if (layout !== 'tall' && painted()) {
-        const f = mapSelectFit(bleed),
-            [ox, oy, ow, oh] = MOCK.off;
+    if (painted()) {
+        const f = mapSelectFit(bleed, layout, h),
+            mock = mockFor(layout);
         return Array.from({ length: MAP_CARDS }, (_, i) => {
-            const c = paintedCard(i);
+            const c = mock.card(i),
+                [ox, oy, ow, oh] = c.g.off;
             return { x: f.x + (c.x + ox) * f.s, y: f.y + (c.y + oy) * f.s, w: ow * f.s, h: oh * f.s };
         });
     }
@@ -136,6 +189,13 @@ export class MapScreen {
         let W: number = C.VIEW_W,
             H: number = C.VIEW_H,
             dy = 0;
+        if (layout === 'tall' && painted()) {
+            enter(ctx, 'bg', () => this.backdrop.draw(t, C.TALL_W / 2, h * 0.4, C.TALL_W, h));
+            this.open = MAPS.filter((_, i) => !v.locked[i]);
+            this.drawPainted(v, t, 0, preview, layout, h);
+            ctx.restore();
+            return;
+        }
         if (layout === 'tall') {
             const f = tallMenuFit(h);
             enter(ctx, 'bg', () => this.backdrop.draw(t, C.TALL_W / 2, h * 0.4, C.TALL_W, h));
@@ -190,9 +250,18 @@ export class MapScreen {
      * Landscape map select drawn from its painted mockup: the heading banner, your trophies on their plate, the cards
      * (each map's scenery scrolling live in the window, the chosen one in the glowing frame) and the hint bar.
      */
-    private drawPainted(v: MapSelectView, t: number, bleed: number, preview: MapPreviewDraw): void {
+    private drawPainted(
+        v: MapSelectView,
+        t: number,
+        bleed: number,
+        preview: MapPreviewDraw,
+        layout: Layout = 'wide',
+        h: number = C.TALL_H,
+    ): void {
         const ctx = this.ctx,
-            f = mapSelectFit(bleed);
+            tall = layout === 'tall',
+            mock = mockFor(layout),
+            f = mapSelectFit(bleed, layout, h);
         /** Runs `draw` in the mockup's pixels. */
         const inMock = (draw: () => void) => {
             ctx.save();
@@ -203,22 +272,35 @@ export class MapScreen {
         };
         enter(ctx, 'bar', () =>
             inMock(() => {
-                tracedTitle(ctx, 'CHOOSE A STAGE', MOCK.title, t);
-                const [x, y, w, h] = MOCK.trophies;
+                // On a phone the heading keeps to the top of the screen, beside the Back button.
+                ctx.save();
+                if (tall) ctx.translate(0, (2 - f.y) / f.s);
+                tracedTitle(ctx, 'CHOOSE A STAGE', mock.title, t);
+                ctx.restore();
+                const [x, y, w, h] = mock.trophies;
                 tracedPlate(ctx, x, y, w, h, 46, t, 1, 'gold', 9);
                 drawTrophy(ctx, x + 110, y + h / 2, 52);
-                arcadeText(ctx, String(v.trophies), 3330, 158, 78, ['#fff6d0', '#ffd45c', '#e88a1c'], 'center', 220);
+                arcadeText(
+                    ctx,
+                    String(v.trophies),
+                    x + w * 0.6,
+                    y + h * 0.73,
+                    78,
+                    ['#fff6d0', '#ffd45c', '#e88a1c'],
+                    'center',
+                    220,
+                );
             }),
         );
         for (let i = 0; i < MAP_CARDS; i++) {
-            const c = paintedCard(i),
+            const c = mock.card(i),
                 on = i === v.index,
                 locked = i > 0 && v.locked[i - 1];
             enter(ctx, 'buttons', () => this.paintedCard(c, i, on, locked, t, f, preview, inMock), { i });
         }
         enter(ctx, 'hint', () =>
             inMock(() => {
-                const [x, y, w, h] = MOCK.hint;
+                const [x, y, w, h] = mock.hint;
                 tracedPlate(ctx, x, y + 14, w, h - 28, 60, t, 2, 'gold', 10);
                 tracedStar(ctx, x + 110, y + h / 2, 34, t);
                 tracedStar(ctx, x + w - 110, y + h / 2, 34, t);
@@ -228,14 +310,14 @@ export class MapScreen {
                 ctx.textAlign = 'center';
                 ctx.font = `44px ${ARCADE}`;
                 ctx.fillStyle = '#f0e6ff';
-                ctx.fillText(hint, x + w / 2, y + h / 2 + 15, w - 320);
+                ctx.fillText(hint, x + w / 2, y + h / 2 + 15, w - 300);
             }),
         );
     }
 
     /** One painted card: its map's live scenery in the window (in view units), then its frame and name. */
     private paintedCard(
-        c: { x: number; y: number },
+        c: { x: number; y: number; g: CardGeom },
         i: number,
         on: boolean,
         locked: boolean,
@@ -248,7 +330,7 @@ export class MapScreen {
         const random = i === 0;
         const map = random ? this.open[Math.floor(t / 1.1) % this.open.length] : MAPS[i - 1];
         const lift = on ? -10 : 0,
-            [wx, wy, ww, wh] = MOCK.window;
+            [wx, wy, ww, wh] = c.g.window;
         // The window reaches down behind the name pill.
         const x = f.x + (c.x + wx) * f.s,
             y = f.y + (c.y + lift + wy) * f.s,
@@ -272,19 +354,24 @@ export class MapScreen {
         ctx.restore();
         inMock(() => {
             const cy = c.y + lift;
-            const b = on ? MOCK.on : MOCK.off;
-            this.cardFrame(c.x, cy, b, on, t, on ? 0.5 : 1.5 + i * 0.3);
-            if (random) arcadeText(ctx, '?', c.x, cy - 10, 300, ['#ffffff', '#ffe08a', '#ff9a2e'], 'center');
+            const b = on ? c.g.on : c.g.off,
+                // The card's size against the landscape one's, for what's drawn over its window.
+                k = Math.min(1, (c.g.window[3] + 150) / (WIDE_CARD.window[3] + 150));
+            this.cardFrame(c.x, cy, b, c.g, on, t, on ? 0.5 : 1.5 + i * 0.3);
+            if (random)
+                arcadeText(ctx, '?', c.x, cy - 10 * k, 300 * k, ['#ffffff', '#ffe08a', '#ff9a2e'], 'center');
             else if (locked) {
-                drawPadlock(ctx, c.x, cy - 110, 170);
+                drawPadlock(ctx, c.x, cy - 110 * k, 170 * k);
                 if (mapAvailable(map.id)) {
                     const need = String(stageFor(map.id).trophies);
                     ctx.font = `60px ${ARCADE}`;
                     const nw = ctx.measureText(need).width;
                     ctx.textAlign = 'center';
                     ctx.fillStyle = '#ffe08a';
-                    ctx.fillText(need, c.x + 30, cy + 110);
-                    drawTrophy(ctx, c.x - nw / 2 - 12, cy + 88, 56);
+                    // Above the name pill, however short the card.
+                    const ny = cy + Math.min(110, c.g.name - 92);
+                    ctx.fillText(need, c.x + 30, ny);
+                    drawTrophy(ctx, c.x - nw / 2 - 12, ny - 22, 56);
                 }
             }
             const name = random
@@ -298,7 +385,7 @@ export class MapScreen {
                 ctx,
                 name,
                 c.x,
-                cy + MOCK.name + 22,
+                cy + c.g.name + 22,
                 on ? 72 : 66,
                 locked
                     ? ['#b8b0d8', '#8f86b0', '#6f6790']
@@ -316,10 +403,18 @@ export class MapScreen {
      * middle: dark violet round the window (the scenery shows through it, and on under the name pill), a heavy gold
      * edge (glowing pink and gold when chosen), a thin gold line round the window, and the name pill.
      */
-    private cardFrame(cx: number, cy: number, b: readonly number[], on: boolean, t: number, phase: number): void {
+    private cardFrame(
+        cx: number,
+        cy: number,
+        b: readonly number[],
+        g: CardGeom,
+        on: boolean,
+        t: number,
+        phase: number,
+    ): void {
         const ctx = this.ctx;
         const [ox, oy, ow, oh] = b,
-            [wx, wy, ww, wh] = MOCK.window;
+            [wx, wy, ww, wh] = g.window;
         // Inset inside its box, so neighbouring cards keep a gap between them, across and down alike.
         const x = cx + ox + 22,
             y = cy + oy + 30,
@@ -352,11 +447,11 @@ export class MapScreen {
         ctx.clip();
         goldEdge(ctx, win, cy + wy, cy + wy + wh, undefined, 5);
         ctx.restore();
-        // The name pill.
-        const px = cx + wx + 18,
-            pw = ww - 36,
+        // The name pill (no wider than a landscape card's, on a phone's wide Random card).
+        const pw = Math.min(ww - 36, 588),
+            px = cx - pw / 2,
             ph = 112,
-            py = cy + MOCK.name - 62;
+            py = cy + g.name - 62;
         const pill = () => roundRect(ctx, px, py, pw, ph, ph / 2);
         const pg = ctx.createLinearGradient(0, py, 0, py + ph);
         pg.addColorStop(0, on ? '#7a34c8' : '#5a2aa8');

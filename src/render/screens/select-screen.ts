@@ -15,15 +15,37 @@ import { goldEdge } from './lobby-screen';
 import { edgeTones, tracedPlate, tracedRing, tracedStar, tracedTitle, tracedVs } from './traced';
 
 /**
- * The painted landscape fairy select's layout, in its mockup's 2x pixels: each piece's box (the piece fills it), each
- * card's portrait window and where the game writes on it, and the roster's medallions.
+ * A traced fairy select's layout, in its mockup's 2x pixels: each piece's box, each card's portrait window and where
+ * the game writes on it, the timer, the roster's medallions, VS and the two hint plates.
  */
-const MOCK = {
+interface SelectMock {
+    area: readonly number[];
+    title: readonly number[];
+    cards: readonly {
+        box: readonly number[];
+        window: readonly (readonly [number, number])[];
+        tag: readonly [number, number];
+        mid: number;
+        labels: number;
+        bars: readonly [number, number];
+    }[];
+    rows: { name: number; blurb: number; stats: readonly number[]; skills: number };
+    time: readonly number[];
+    digits: readonly [number, number];
+    meds: { mid: number; dx: number; y0: number; dy: number; r: number };
+    vs: readonly number[];
+    prompt: readonly number[];
+    sub: readonly number[];
+    /** Where a solo run's name and line go in place of VS (and the rival's card). */
+    solo: readonly number[];
+}
+
+/** The landscape fairy select's layout, after its painted mockup (in that mockup's 2x pixels). */
+const MOCK: SelectMock = {
     area: [45, 0, 3505, 1755],
     title: [680, 0, 2180, 205],
     cards: [
         {
-            piece: 'cardL',
             box: [45, 220, 1075, 1535],
             // The rival's window mirrored, so both portraits are the same shape.
             window: [
@@ -38,7 +60,6 @@ const MOCK = {
             bars: [470, 1000],
         },
         {
-            piece: 'cardR',
             box: [2420, 215, 1085, 1535],
             window: [
                 [2476, 290],
@@ -57,27 +78,81 @@ const MOCK = {
     time: [1450, 225, 655, 285],
     digits: [1776, 462],
     meds: { mid: 1772, dx: 272, y0: 700, dy: 275, r: 104 },
-    ring: [-140, -140, 280, 280],
     vs: [1290, 1150, 970, 350],
     prompt: [1140, 1510, 1265, 130],
     sub: [1295, 1640, 940, 100],
-} as const;
+    solo: [1290, 1150, 970, 350],
+};
 
-/** How the painted fairy select sits in a widened landscape view `bleed` past each side. */
-function selectFit(bleed: number): MockFit {
-    const [x0, y0, x1, y1] = MOCK.area;
-    return mockFit(C.VIEW_W, C.VIEW_H, bleed, x0, y0, x1, y1, 4);
+/**
+ * The phone's (tall layout's) fairy select: the same pieces at the same size, stacked for an upright screen. The
+ * heading clears the page's Back button at the top left, the two cards stand side by side with VS between their
+ * windows, and the timer, the roster (bigger, for fingers) and the hints run down under them.
+ */
+const TALL_MOCK: SelectMock = {
+    area: [0, 0, 1820, 3190],
+    title: [330, 10, 1480, 190],
+    cards: [
+        {
+            box: [20, 250, 870, 1600],
+            window: [
+                [40, 300],
+                [880, 300],
+                [790, 1220],
+                [40, 1220],
+            ],
+            tag: [240, 300],
+            mid: 455,
+            labels: 60,
+            bars: [330, 860],
+        },
+        {
+            box: [930, 250, 870, 1600],
+            window: [
+                [940, 300],
+                [1780, 300],
+                [1780, 1220],
+                [1030, 1220],
+            ],
+            tag: [1580, 300],
+            mid: 1365,
+            labels: 970,
+            bars: [1240, 1770],
+        },
+    ],
+    rows: { name: 1330, blurb: 1440, stats: [1510, 1575, 1640, 1705], skills: 1785 },
+    time: [610, 1800, 600, 285],
+    digits: [910, 2050],
+    meds: { mid: 910, dx: 330, y0: 2370, dy: 320, r: 115 },
+    vs: [660, 1000, 500, 220],
+    prompt: [190, 2930, 1440, 130],
+    sub: [390, 3080, 1040, 100],
+    solo: [940, 560, 840, 360],
+};
+
+/** Which traced layout a view takes: the landscape one, or the phone's. */
+const mockFor = (layout: Layout): SelectMock => (layout === 'tall' ? TALL_MOCK : MOCK);
+
+/**
+ * How the traced fairy select sits in the view: in a widened landscape view `bleed` past each side, or in a tall
+ * view `h` high (filling its width, centred down it).
+ */
+function selectFit(bleed: number, layout: Layout = 'wide', h: number = C.TALL_H): MockFit {
+    const [x0, y0, x1, y1] = mockFor(layout).area;
+    return layout === 'tall'
+        ? mockFit(C.TALL_W, h, 0, x0, y0, x1, y1, 4)
+        : mockFit(C.VIEW_W, C.VIEW_H, bleed, x0, y0, x1, y1, 4);
 }
 
 /** Whether landscape fairy select is drawn to its mockup's layout (always: its pieces are traced in code). */
 const painted = () => true;
 
-/** Where roster medallion `i` sits in the painted layout, in its mockup's pixels. */
-function paintedMedallion(i: number): { x: number; y: number; r: number } {
+/** Where roster medallion `i` sits in a traced layout, in its mockup's pixels. */
+function paintedMedallion(i: number, mock: SelectMock = MOCK): { x: number; y: number; r: number } {
     const row = Math.floor(i / MED_COLS),
         inRow = Math.min(MED_COLS, FAIRIES.length - row * MED_COLS),
         col = i % MED_COLS,
-        m = MOCK.meds;
+        m = mock.meds;
     return { x: m.mid + (col - (inRow - 1) / 2) * m.dx, y: m.y0 + row * m.dy, r: m.r };
 }
 
@@ -141,9 +216,9 @@ export function medallionAt(
     h: number = C.TALL_H,
     bleed = 0,
 ): { x: number; y: number; r: number } {
-    if (layout !== 'tall' && painted()) {
-        const f = selectFit(bleed),
-            m = paintedMedallion(i);
+    if (painted()) {
+        const f = selectFit(bleed, layout, h),
+            m = paintedMedallion(i, mockFor(layout));
         return { x: f.x + m.x * f.s, y: f.y + m.y * f.s, r: m.r * f.s };
     }
     if (layout !== 'tall') return designMedallion(i, layout, h);
@@ -179,6 +254,8 @@ export class SelectScreen {
     private dy = 0;
     /** How far past each side edge full-width bars reach this frame (see menu-fit.ts). */
     private bleed = 0;
+    /** The traced layout being drawn this frame: the landscape one or the phone's. */
+    private mock: SelectMock = MOCK;
 
     constructor(private ctx: CanvasRenderingContext2D) {
         this.backdrop = new Backdrop(ctx);
@@ -189,6 +266,11 @@ export class SelectScreen {
         this.layout = layout;
         const ctx = this.ctx;
         ctx.save();
+        if (painted()) {
+            this.drawPainted(v, t, bleed, layout, h);
+            ctx.restore();
+            return;
+        }
         if (layout === 'tall') {
             // Designed TALL_H tall; a shorter view shrinks it to fit (see menu-fit.ts).
             const f = tallMenuFit(h);
@@ -203,10 +285,6 @@ export class SelectScreen {
                 if (i === 0 || !v.solo)
                     enter(ctx, 'panels', () => this.panel(s, TALL_PANEL_X[i], i === 1, t, g), { dx: i ? 22 : -22 });
             });
-        } else if (painted()) {
-            this.drawPainted(v, t, bleed);
-            ctx.restore();
-            return;
         } else {
             this.h = h;
             this.dy = 0;
@@ -237,21 +315,38 @@ export class SelectScreen {
      * window, her tag, name, blurb, stats and skills), the timer, the roster's medallions with the players' cursors,
      * VS (or a solo run's name), and the two hint bars.
      */
-    private drawPainted(v: SelectView, t: number, bleed: number): void {
+    private drawPainted(v: SelectView, t: number, bleed: number, layout: Layout, h: number): void {
         const ctx = this.ctx,
-            f = selectFit(bleed);
-        this.bleed = bleed;
+            tall = layout === 'tall',
+            f = selectFit(bleed, layout, h);
+        this.mock = mockFor(layout);
+        this.bleed = tall ? 0 : bleed;
         ctx.save();
-        ctx.translate(-bleed, 0);
-        enter(ctx, 'bg', () => this.backdrop.draw(t, C.VIEW_W / 2 + bleed, 150, C.VIEW_W + 2 * bleed, C.VIEW_H));
+        if (tall) enter(ctx, 'bg', () => this.backdrop.draw(t, C.TALL_W / 2, h * 0.3, C.TALL_W, h));
+        else {
+            ctx.translate(-bleed, 0);
+            enter(ctx, 'bg', () => this.backdrop.draw(t, C.VIEW_W / 2 + bleed, 150, C.VIEW_W + 2 * bleed, C.VIEW_H));
+        }
         ctx.restore();
         ctx.save();
         ctx.translate(f.x, f.y);
         ctx.scale(f.s, f.s);
         v.sides.forEach((side, i) => {
-            if (i === 0 || !v.solo) enter(ctx, 'panels', () => this.paintedCard(side, i, t), { dx: i ? 22 : -22 });
+            if (i === 0 || !v.solo)
+                enter(
+                    ctx,
+                    'panels',
+                    () => this.paintedCard(side, i, t),
+                    { dx: i ? 22 : -22 },
+                );
         });
-        enter(ctx, 'bar', () => tracedTitle(ctx, v.heading, MOCK.title, t));
+        // On a phone the heading keeps to the top of the screen, beside the Back button, however tall it is.
+        enter(ctx, 'bar', () => {
+            ctx.save();
+            if (tall) ctx.translate(0, (2 - f.y) / f.s);
+            tracedTitle(ctx, v.heading, this.mock.title, t);
+            ctx.restore();
+        });
         enter(ctx, 'buttons', () => this.paintedCentre(v, t), { dy: 10 });
         ctx.restore();
     }
@@ -259,8 +354,8 @@ export class SelectScreen {
     /** One side's painted card, in the mockup's pixels. */
     private paintedCard(s: SelectSide, i: number, t: number): void {
         const ctx = this.ctx,
-            c = MOCK.cards[i],
-            R = MOCK.rows;
+            c = this.mock.cards[i],
+            R = this.mock.rows;
         const fy = s.cpu ? FAIRIES[Math.floor(t * 9) % FAIRIES.length] : s.fairy;
         const hidden = s.cpu === true || s.locked;
         /** Traces the card's portrait window. */
@@ -321,13 +416,13 @@ export class SelectScreen {
             nameSize,
             ['#fff6d0', '#ffd45c', '#e88a1c'],
             'center',
-            820,
+            c.box[2] - 250,
         );
         ctx.textAlign = 'center';
         ctx.font = `italic 600 54px ${FONT}`;
         ctx.fillStyle = s.locked ? '#ffe27a' : '#f6f0ff';
         const hint = off ? 'Not available right now' : (s.fairy.unlock?.hint ?? '');
-        ctx.fillText(s.cpu ? 'Chooses at random' : s.locked ? hint : fy.blurb, c.mid, R.blurb, 820);
+        ctx.fillText(s.cpu ? 'Chooses at random' : s.locked ? hint : fy.blurb, c.mid, R.blurb, c.box[2] - 250);
         const stats: [string, number][] = [
             ['SPEED', rate(fy.speed, 1.2)],
             ['BURST', rate(fy.burst, 1.3)],
@@ -348,7 +443,7 @@ export class SelectScreen {
         });
         ctx.font = `italic 600 50px ${FONT}`;
         ctx.fillStyle = 'rgba(246,240,255,0.85)';
-        ctx.fillText(hidden ? 'Bomb ???' : `Bomb ${fy.bomb.name}  ·  Shot ${fy.chargeName}`, c.mid, R.skills, 860);
+        ctx.fillText(hidden ? 'Bomb ???' : `Bomb ${fy.bomb.name}  ·  Shot ${fy.chargeName}`, c.mid, R.skills, c.box[2] - 210);
         // READY! stamp once chosen.
         if (s.done && !s.cpu) {
             ctx.save();
@@ -373,8 +468,8 @@ export class SelectScreen {
      */
     private cardFrame(i: number, win: () => void, t: number): void {
         const ctx = this.ctx,
-            c = MOCK.cards[i],
-            R = MOCK.rows;
+            c = this.mock.cards[i],
+            R = this.mock.rows;
         const tone = i === 0 ? 'gold' : 'lilac';
         const [bx, , bw] = c.box;
         // The window's edge, the same on both sides but for its colour: a soft halo, the heavy edge, and a bright line
@@ -425,12 +520,12 @@ export class SelectScreen {
         const ctx = this.ctx;
         if (v.timer !== null) {
             // The timer: TIME over the seconds, straight on the backdrop.
-            const [x, y, w] = MOCK.time;
+            const [x, y, w] = this.mock.time;
             arcadeText(ctx, 'TIME', x + w / 2, y + 112, 58, ['#ffffff', '#f6eaff', '#d8c8ff'], 'center');
             const low = v.timer <= 5,
                 pulse = low ? 1 + 0.12 * Math.max(0, Math.sin(t * 12)) : 1;
             ctx.save();
-            ctx.translate(MOCK.digits[0], MOCK.digits[1]);
+            ctx.translate(this.mock.digits[0], this.mock.digits[1]);
             ctx.scale(pulse, pulse);
             arcadeText(
                 ctx,
@@ -444,7 +539,7 @@ export class SelectScreen {
             ctx.restore();
         }
         v.cards.forEach((c, i) => {
-            const m = paintedMedallion(i);
+            const m = paintedMedallion(i, this.mock);
             const hovered = v.cursors.some(cu => cu.index === i);
             const y = m.y + (hovered ? -10 : 0);
             ctx.save();
@@ -472,7 +567,7 @@ export class SelectScreen {
         });
         // The players' cursors: a spinning dashed ring each (solid once chosen), with a tag.
         v.cursors.forEach((cu, k) => {
-            const m = paintedMedallion(cu.index);
+            const m = paintedMedallion(cu.index, this.mock);
             const shared = v.cursors.length > 1 && v.cursors[0].index === v.cursors[1].index;
             const r = m.r + 34 + (shared && k === 1 ? 22 : 0),
                 y = m.y - 10;
@@ -501,19 +596,19 @@ export class SelectScreen {
         });
         if (v.solo) {
             // The mode's name in place of VS, with a line (the best run) under it.
-            const [x, y, w, h] = MOCK.vs;
+            const [x, y, w, h] = this.mock.solo;
             arcadeText(ctx, v.solo.title, x + w / 2, y + h * 0.55, 120, ['#ffffff', '#ffd2a8', '#ff8a5c'], 'center', w);
             ctx.font = `46px ${ARCADE}`;
             ctx.fillStyle = '#cbbcf5';
             ctx.textAlign = 'center';
             ctx.fillText(v.solo.line, x + w / 2, y + h * 0.55 + 80, w);
         } else {
-            const [x, y, w, h] = MOCK.vs,
+            const [x, y, w, h] = this.mock.vs,
                 k = 1 + 0.04 * Math.sin(t * 3);
             tracedVs(ctx, [x + (w * (1 - k)) / 2, y + (h * (1 - k)) / 2, w * k, h * k]);
         }
         if (v.hints[0]) {
-            const [x, y, w, h] = MOCK.prompt;
+            const [x, y, w, h] = this.mock.prompt;
             tracedPlate(ctx, x, y + 10, w, h - 20, 50, t, 3, 'gold', 9);
             tracedStar(ctx, x + 90, y + h / 2, 26, t);
             tracedStar(ctx, x + w - 90, y + h / 2, 26, t);
@@ -531,7 +626,7 @@ export class SelectScreen {
             ctx.globalAlpha = 1;
         }
         if (v.hints[1]) {
-            const [x, y, w, h] = MOCK.sub;
+            const [x, y, w, h] = this.mock.sub;
             tracedPlate(ctx, x, y + 8, w, h - 16, 40, t, 3.4, 'lilac', 6);
             ctx.textAlign = 'center';
             ctx.font = `44px ${ARCADE}`;
