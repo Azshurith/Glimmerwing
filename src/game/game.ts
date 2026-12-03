@@ -1386,6 +1386,7 @@ export class Game {
             note: this.historyNote,
             card: {
                 name: this.account.name,
+                fairy: this.account.look.avatar,
                 synced: this.account.online,
                 leaders: this.account.leaders,
                 me: this.account.id,
@@ -2792,6 +2793,7 @@ export class Game {
                         bestTrophies: this.progress.bestTrophies,
                         endlessBest: this.progress.endlessBest,
                         name: this.account.name,
+                        fairy: this.account.look.avatar,
                         synced: this.account.online,
                         rank: this.account.rank,
                         leaders: this.account.leaders,

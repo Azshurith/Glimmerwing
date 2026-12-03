@@ -123,6 +123,8 @@ export interface ProfileView {
     endlessBest: number;
     /** The player's name (a guest's, until sign-in exists). */
     name: string;
+    /** The player's avatar fairy (an id into the fairies), for their portrait. */
+    fairy: string;
     /** Whether saves are reaching the game server (else they stay in this browser). */
     synced: boolean;
     /** Where the player's best Endless run ranks among everyone's, if known. */
@@ -204,6 +206,8 @@ export interface MatchInfoView {
 /** The player's card on Profile and the match details: their name, where progress is kept and the Endless top three. */
 export interface PlayerCard {
     name: string;
+    /** The player's avatar fairy (an id into the fairies), for their portrait. */
+    fairy: string;
     synced: boolean;
     leaders: LeaderEntry[];
     me: number | null;
