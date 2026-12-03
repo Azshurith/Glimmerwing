@@ -986,7 +986,7 @@ export class RosterScreen {
             pw = 860;
         [40, 920].forEach(x => glassPanel(ctx, x, sy, pw, sh, 56));
         statsOf(fy).forEach(([label, n, kind], i) => {
-            const px = (i >> 1) === 0 ? 40 : 920,
+            const px = i >> 1 === 0 ? 40 : 920,
                 y = sy + (i & 1 ? 145 : 65),
                 x0 = px + 360,
                 bw = (pw - 400) / 5;
@@ -1030,7 +1030,12 @@ export class RosterScreen {
      * glowing gold rounded frame with a dark outline and a bright inner edge, a star crest on top, and a violet plaque
      * across its foot with her name; in `box` (the landscape one's place by default), in the mockup's pixels.
      */
-    private paintedPortrait(fy: Fairy, locked: boolean, t: number, box: readonly number[] = [172, 190, 768, 900]): void {
+    private paintedPortrait(
+        fy: Fairy,
+        locked: boolean,
+        t: number,
+        box: readonly number[] = [172, 190, 768, 900],
+    ): void {
         const ctx = this.ctx;
         // The frame's box and its border, in the mockup's pixels.
         const [x, y, w, h] = box,
