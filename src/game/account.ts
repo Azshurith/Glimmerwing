@@ -8,6 +8,9 @@ import type {
     PlayerLook,
     LeaderEntry,
     MeResponse,
+    FriendAddResponse,
+    FriendStatus,
+    FriendsResponse,
     Progress,
     RankingResponse,
     ReplayData,
@@ -90,6 +93,9 @@ export class Account {
     /** The trophy ranking as last fetched (null until it has been), and whether the last try failed. */
     ranking: RankingResponse | null = null;
     rankingFailed = false;
+    /** The player's friends, requests and blocks as last fetched (null until they have been), and if that failed. */
+    friends: FriendsResponse | null = null;
+    friendsFailed = false;
     /** Told whenever the server's progress arrives (after games waiting here have been counted, say). */
     onProgress: ((p: Progress) => void) | null = null;
 
@@ -353,6 +359,56 @@ export class Account {
             this.rankingFailed = false;
         } catch {
             this.rankingFailed = !this.ranking;
+        }
+    }
+
+    /** Fetch the player's friends, requests and blocks (kept in `friends`; `friendsFailed` if that couldn't be). */
+    async refreshFriends(): Promise<void> {
+        if (!this.base || !this.stored) {
+            this.friendsFailed = true;
+            return;
+        }
+        try {
+            this.friends = await apiCall<FriendsResponse>(
+                this.base,
+                'GET',
+                '/me/friends',
+                undefined,
+                this.stored.token,
+            );
+            this.friendsFailed = false;
+        } catch {
+            this.friendsFailed = !this.friends;
+        }
+    }
+
+    /**
+     * Do something on the friends screen: `method` on `path` under /me (asking someone, accepting, blocking, a gift…),
+     * then fetch the list again. Resolves with the answer; rejects with what went wrong, in words.
+     */
+    async friendCall<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {
+        if (!this.base || !this.stored) throw new Error('Friends need the game server');
+        try {
+            const r = await apiCall<T>(this.base, method, `/me${path}`, body, this.stored.token);
+            await this.refreshFriends();
+            return r;
+        } catch (e) {
+            throw new Error(e instanceof ApiError ? e.message : "Couldn't reach the game server");
+        }
+    }
+
+    /** Ask someone (by name or friend code) to be friends. */
+    addFriend(query: string): Promise<FriendAddResponse> {
+        return this.friendCall<FriendAddResponse>('POST', '/friends', { query });
+    }
+
+    /** Tell the server where the player is (the menus, the lobby or a match), so friends see it. */
+    async checkIn(where: FriendStatus): Promise<void> {
+        if (!this.base || !this.stored) return;
+        try {
+            await apiCall(this.base, 'POST', '/me/presence', { where }, this.stored.token);
+        } catch {
+            /* next time */
         }
     }
 

@@ -20,6 +20,15 @@
 //   GET  /api/me/ranking?limit=                            -> {top, me, players}  (the trophy ranking)
 //   GET  /api/me/replays?limit=                            -> [replay summary]
 //   POST /api/chat/world           {body}                  -> message   (cleaned and masked; 429 if too fast)
+//   POST /api/me/presence          {where}                 -> {ok}      (online | lobby | match; every ~25 s)
+//   GET  /api/me/friends                                   -> {code, friends, incoming, outgoing, blocked, …}
+//   POST /api/me/friends           {query}                 -> {result, name}  (a name or friend code: asks them)
+//   POST /api/me/friends/<id>/accept|decline|cancel|gift|block                    -> {ok} ({stardust} for a gift)
+//   PUT  /api/me/friends/<id>/favorite {favorite}          -> {ok}
+//   DELETE /api/me/friends/<id>                            -> {ok}      (no longer friends)
+//   DELETE /api/me/blocks/<id>                             -> {ok}      (unblocked)
+//   GET  /api/me/direct/<id>?after=&limit=                 -> [message] (private messages with a friend)
+//   POST /api/me/direct/<id>       {body}                  -> message
 //
 // The server decides progress: a browser can't send its own. A finished game is sent as its replay, which the
 // server plays through again (the verifier, the game's own simulation) to work out what it earned; only then does
@@ -31,6 +40,8 @@ import type { NextFunction, Request, Response, Router } from 'express';
 import { CHAT_MAX, cleanChat } from './chat-filter';
 import { HttpError } from './http-error';
 import type { Catalog } from './catalog';
+import type { FriendsStore } from './friends-store';
+import { checkIn } from './presence';
 import type { ChannelRef, PlayerRef, Store } from './store';
 import type { Turns } from './turns';
 import type { Verifier } from './verifier';
@@ -48,6 +59,7 @@ const RESULTS_PER_HOUR = 240;
 /** What the API works with. */
 export interface ApiDeps {
     store: Store | null;
+    friends: FriendsStore | null;
     verifier: Verifier | null;
     catalog: Catalog;
     turns: Turns;
@@ -103,7 +115,8 @@ const CHAT_PER_MINUTE = 12;
 /** The chat channel a request names, or a 404 (unknown, switched off or deleted). */
 async function chatChannel(s: Store, req: Request): Promise<ChannelRef> {
     const code = String(req.params.channel);
-    const id = await s.channelId(code);
+    // Private messages have routes of their own; nobody reads the direct channel whole.
+    const id = code === 'direct' ? null : await s.channelId(code);
     if (id == null) throw new HttpError(404, 'No such chat channel');
     return { code, id };
 }
@@ -115,7 +128,7 @@ export async function playerForToken(store: Store, token: unknown): Promise<Play
 }
 
 /** The /api router. */
-export function apiRouter({ store, verifier, catalog, turns }: ApiDeps): Router {
+export function apiRouter({ store, friends, verifier, catalog, turns }: ApiDeps): Router {
     const api = express.Router();
     /** Guests made per address in the current hour, and games sent per player. */
     const made = new Map<string, number>();
@@ -140,6 +153,25 @@ export function apiRouter({ store, verifier, catalog, turns }: ApiDeps): Router 
     const db = (): Store => {
         if (!store) throw new HttpError(503, 'No database');
         return store;
+    };
+
+    /** The friends store, or a 503 when there's no database. */
+    const social = (): FriendsStore => {
+        if (!friends) throw new HttpError(503, 'No database');
+        return friends;
+    };
+
+    /** The other player a friends route names (`:id`). */
+    const other = (req: Request) => int(req.params.id, 1, 4e9, 0) || 0;
+
+    /** Check a player may post another message (at most one every CHAT_GAP ms, CHAT_PER_MINUTE a minute). */
+    const pace = (id: number) => {
+        const now = Date.now();
+        const sent = (chatSent.get(id) ?? []).filter(t => now - t < 60_000);
+        if (sent.length && now - sent[sent.length - 1] < CHAT_GAP) throw new HttpError(429, 'Slow down a little');
+        if (sent.length >= CHAT_PER_MINUTE) throw new HttpError(429, 'Too many messages; wait a moment');
+        sent.push(now);
+        chatSent.set(id, sent);
     };
 
     /** The signed-in player (set by the auth step before the routes that need one). */
@@ -330,16 +362,87 @@ export function apiRouter({ store, verifier, catalog, turns }: ApiDeps): Router 
     api.post('/chat/:channel', small, async (req, res) => {
         const channel = await chatChannel(db(), req),
             p = me(res);
-        // At most one message every CHAT_GAP ms, and CHAT_PER_MINUTE a minute.
-        const now = Date.now();
-        const sent = (chatSent.get(p.id) ?? []).filter(t => now - t < 60_000);
-        if (sent.length && now - sent[sent.length - 1] < CHAT_GAP) throw new HttpError(429, 'Slow down a little');
-        if (sent.length >= CHAT_PER_MINUTE) throw new HttpError(429, 'Too many messages; wait a moment');
         const text = cleanChat(body(req).body);
         if (!text) throw new HttpError(400, `Say something (up to ${CHAT_MAX} characters)`);
-        sent.push(now);
-        chatSent.set(p.id, sent);
+        pace(p.id);
         res.status(201).json(await db().addChat(p, channel, text));
+    });
+
+    // Friends: presence, the list, requests, blocks, favourites, gifts and private messages.
+    api.post('/me/presence', small, (req, res) => {
+        const w = body(req).where,
+            where = typeof w === 'string' ? w : '';
+        checkIn(me(res).id, where === 'lobby' || where === 'match' ? where : 'online');
+        res.json({ ok: true });
+    });
+    api.get('/me/friends', async (_req, res) => {
+        res.json(await social().list(me(res).id));
+    });
+    api.post('/me/friends', small, async (req, res) => {
+        const raw = body(req).query,
+            q = (typeof raw === 'string' || typeof raw === 'number' ? String(raw) : '').slice(0, 40);
+        if (!q.trim()) throw new HttpError(400, 'Type a name or an ID');
+        const f = social(),
+            found = await f.find(q);
+        res.status(201).json(await f.request(me(res).id, found.id, found.name));
+    });
+    api.post('/me/friends/:id/:action', async (req, res) => {
+        const f = social(),
+            id = me(res).id,
+            them = other(req);
+        if (!them) throw new HttpError(404, 'No such player');
+        switch (String(req.params.action)) {
+            case 'accept':
+                await f.accept(id, them);
+                break;
+            case 'decline':
+                await f.decline(id, them);
+                break;
+            case 'cancel':
+                await f.cancel(id, them);
+                break;
+            case 'block':
+                await f.block(id, them);
+                break;
+            case 'gift':
+                res.json(await f.gift(id, them));
+                return;
+            default:
+                throw new HttpError(404, 'Not found');
+        }
+        res.json({ ok: true });
+    });
+    api.put('/me/friends/:id/favorite', small, async (req, res) => {
+        await social().favorite(me(res).id, other(req), !!body(req).favorite);
+        res.json({ ok: true });
+    });
+    api.delete('/me/friends/:id', async (req, res) => {
+        await social().remove(me(res).id, other(req));
+        res.json({ ok: true });
+    });
+    api.delete('/me/blocks/:id', async (req, res) => {
+        await social().unblock(me(res).id, other(req));
+        res.json({ ok: true });
+    });
+    api.get('/me/direct/:id', async (req, res) => {
+        const channel = await db().channelId('direct');
+        if (channel == null) throw new HttpError(404, 'Private messages are switched off');
+        const id = me(res).id,
+            them = other(req),
+            f = social();
+        if (!(await f.areFriends(id, them))) throw new HttpError(403, 'You can only message friends');
+        res.json(
+            await f.direct(id, them, channel, int(req.query.after, 0, Number.MAX_SAFE_INTEGER), limitOf(req, 50, 100)),
+        );
+    });
+    api.post('/me/direct/:id', small, async (req, res) => {
+        const channel = await db().channelId('direct');
+        if (channel == null) throw new HttpError(404, 'Private messages are switched off');
+        const p = me(res);
+        const text = cleanChat(body(req).body);
+        if (!text) throw new HttpError(400, `Say something (up to ${CHAT_MAX} characters)`);
+        pace(p.id);
+        res.status(201).json(await social().send(p.id, other(req), channel, text));
     });
     api.get('/me/replays', async (req, res) => {
         res.json(await db().listReplays(me(res).id, limitOf(req, 20, 200)));

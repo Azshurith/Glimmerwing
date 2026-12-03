@@ -14,11 +14,12 @@ import { shine } from './kit';
 import { tallMenuFit } from './menu-fit';
 import type { MenuFit } from './menu-fit';
 import { glassPanel } from './roster-screen';
+import { drawFriends } from './friends-screen';
 import { capsuleTab } from './profile-screen';
 import { goldGradient, keyHints, ornateScreen, ornateTitle, pointed } from './ornate';
 
 /** A box, in design or view units. */
-interface Box {
+export interface Box {
     x: number;
     y: number;
     w: number;
@@ -32,14 +33,14 @@ export const RANKING_TABS: RankingTab[] = ['global', 'friends', 'guild', 'season
 const TAB_LABELS = ['GLOBAL', 'FRIENDS', 'GUILD', 'SEASON'];
 
 /** Design units to a view unit. */
-const UNIT = 5;
+export const UNIT = 5;
 
 /** How far apart the list's lines are at least, and how tall each one is (design units); they spread to fill. */
 const PITCH = 108,
     LINE_H = 94;
 
 /** Gold, silver and bronze: each place's light, middle and dark tone. */
-const TONES = [
+export const TONES = [
     ['#fff4c0', '#f2b53a', '#a8600e'],
     ['#ffffff', '#c8cfe0', '#6a7290'],
     ['#ffd8b0', '#d08a4a', '#7a3e14'],
@@ -49,7 +50,7 @@ const TONES = [
  * Where the screen's parts sit. The design area is `w` × `h` design units, drawn at (x, y) in the screen's own units
  * (the view's in landscape, the tall menus' on a phone, under `fit`), each design unit 1/UNIT of those.
  */
-interface RankingLayout {
+export interface RankingLayout {
     tall: boolean;
     fit: MenuFit | null;
     x: number;
@@ -72,7 +73,7 @@ interface RankingLayout {
 }
 
 /** The screen laid out for a view `h` tall (a phone's) or widened by `bleed` (landscape). */
-function rankingLayout(layout: Layout, h: number, bleed: number): RankingLayout {
+export function rankingLayout(layout: Layout, h: number, bleed: number): RankingLayout {
     const tall = layout === 'tall';
     const fit = tall ? tallMenuFit(h) : null;
     const x = tall ? 6 : -bleed + 8,
@@ -146,17 +147,20 @@ export function rankingBoxes(
 ): { tabs: Box[]; rows: Box[]; up: Box; down: Box; bar: Box } {
     const L = rankingLayout(layout, h, bleed);
     /** A design box in view units. */
-    const view = (b: Box): Box => {
-        const s = L.fit ? L.fit.s : 1,
-            ox = L.fit ? L.fit.x : 0;
-        return {
-            x: ox + (L.x + b.x / UNIT) * s,
-            y: (L.y + b.y / UNIT) * s,
-            w: (b.w / UNIT) * s,
-            h: (b.h / UNIT) * s,
-        };
-    };
+    const view = (b: Box) => toView(L, b);
     return { tabs: L.tabs.map(view), rows: L.rows.map(view), up: view(L.up), down: view(L.down), bar: view(L.bar) };
+}
+
+/** A box in `L`'s design units, in view units (where taps land). */
+export function toView(L: RankingLayout, b: Box): Box {
+    const s = L.fit ? L.fit.s : 1,
+        ox = L.fit ? L.fit.x : 0;
+    return {
+        x: ox + (L.x + b.x / UNIT) * s,
+        y: (L.y + b.y / UNIT) * s,
+        w: (b.w / UNIT) * s,
+        h: (b.h / UNIT) * s,
+    };
 }
 
 /** The Ranking screen. */
@@ -179,7 +183,7 @@ export class RankingScreen {
             bleed = L.fit.bleed;
         }
         enter(ctx, 'bg', () => ornateScreen(ctx, t, W, H, bleed, '', L.tall));
-        enter(ctx, 'bar', () => ornateTitle(ctx, 'RANKING', W, t, L.tall));
+        enter(ctx, 'bar', () => ornateTitle(ctx, v.friends ? 'FRIENDS' : 'RANKING', W, t, L.tall));
         /** Runs `draw` in design units. */
         const design = (draw: () => void) => {
             ctx.save();
@@ -207,6 +211,10 @@ export class RankingScreen {
         enter(ctx, 'panels', () =>
             design(() => {
                 this.frame(L.main, 44, t, 1.1);
+                if (v.friends) {
+                    drawFriends(ctx, v.friends, L, t);
+                    return;
+                }
                 if (v.message) this.message(v.message, L);
                 else {
                     this.podium(v, L, t);
@@ -219,19 +227,32 @@ export class RankingScreen {
         enter(ctx, 'hint', () =>
             keyHints(
                 ctx,
-                [
-                    [['◀', '▶'], 'BOARDS'],
-                    [['▲', '▼'], 'SCROLL'],
-                    [['ESC'], 'BACK'],
-                ],
-                W / 2,
-                v.touch
+                v.friends
                     ? [
-                          [['TAP'], 'A BOARD'],
-                          [['SWIPE'], 'SCROLL'],
+                          [['◀', '▶'], 'BOARDS'],
+                          [['TAB'], 'PAGES'],
+                          [['▲', '▼'], 'CHOOSE'],
+                          [['ENTER'], 'ACTIONS'],
+                          [['ESC'], 'BACK'],
+                      ]
+                    : [
+                          [['◀', '▶'], 'BOARDS'],
+                          [['▲', '▼'], 'SCROLL'],
+                          [['ESC'], 'BACK'],
+                      ],
+                W / 2,
+                v.touch && v.friends
+                    ? [
+                          [['TAP'], 'A FRIEND OR BUTTON'],
                           [['BACK'], 'RETURN'],
                       ]
-                    : null,
+                    : v.touch
+                      ? [
+                            [['TAP'], 'A BOARD'],
+                            [['SWIPE'], 'SCROLL'],
+                            [['BACK'], 'RETURN'],
+                        ]
+                      : null,
             ),
         );
         ctx.restore();
@@ -533,7 +554,7 @@ function columns(b: Box): { rank: number; avatar: number; name: number; trophy: 
 }
 
 /** A gold cup and a count of trophies, `size` tall, centred on `y`, starting at `x` or centred on it. */
-function trophies(
+export function trophies(
     ctx: CanvasRenderingContext2D,
     n: number,
     x: number,
@@ -562,7 +583,7 @@ function trophies(
  * it has loaded), ringed in a place's tone; a thinner plain gold ring for the list (`small`). An empty place shows a
  * question mark.
  */
-function medal(
+export function medal(
     ctx: CanvasRenderingContext2D,
     row: RankRow | null,
     x: number,
@@ -714,7 +735,7 @@ function ribbon(ctx: CanvasRenderingContext2D, i: number, x: number, y: number, 
 }
 
 /** A round ▲ (`dir` −1) or ▼ (1) button over `b`, dim when there's nowhere further to go. */
-function arrowButton(ctx: CanvasRenderingContext2D, b: Box, dir: number, live: boolean): void {
+export function arrowButton(ctx: CanvasRenderingContext2D, b: Box, dir: number, live: boolean): void {
     const cx = b.x + b.w / 2,
         cy = b.y + b.h / 2,
         r = b.w / 2;
@@ -743,7 +764,7 @@ function arrowButton(ctx: CanvasRenderingContext2D, b: Box, dir: number, live: b
  * A board's icon `s` across centred on (x, y) in `ink`: a crown (Global), two people (Friends), a shield (Guild) or
  * a laurel ring (Season).
  */
-function tabIcon(ctx: CanvasRenderingContext2D, i: number, x: number, y: number, s: number, ink: string): void {
+export function tabIcon(ctx: CanvasRenderingContext2D, i: number, x: number, y: number, s: number, ink: string): void {
     ctx.save();
     ctx.translate(x, y);
     ctx.scale(s / 20, s / 20);

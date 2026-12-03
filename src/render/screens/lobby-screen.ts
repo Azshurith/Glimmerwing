@@ -274,6 +274,23 @@ export function lobbyLayout(layout: Layout, h: number = C.TALL_H, bleed = 0): Lo
     };
 }
 
+/** The friends panel's lines (as many of `n` friends as fit), in the panel `b`'s units. */
+export function friendRows(b: Box, n: number): Box[] {
+    const fit = Math.max(0, Math.floor((b.h - 46) / 26));
+    return Array.from({ length: Math.min(n, fit) }, (_, i) => ({
+        x: b.x + 6,
+        y: b.y + 18 + i * 26,
+        w: b.w - 12,
+        h: 26,
+    }));
+}
+
+/** The friends panel's three buttons along its foot (the list, add, requests), in the panel `b`'s units. */
+export function friendButtons(b: Box): Box[] {
+    const by = b.y + b.h - 16;
+    return [0, 1, 2].map(i => ({ x: b.x + b.w * (0.2 + i * 0.3) - 10, y: by - 10, w: 20, h: 20 }));
+}
+
 /** The lobby. */
 export class LobbyScreen {
     /** Draw on `ctx`. */
@@ -318,7 +335,7 @@ export class LobbyScreen {
         lay.quick.forEach((b, i) => enter(ctx, 'buttons', () => this.quickPill(b, i, t, tall), { box: b, i }));
         enter(ctx, 'panels', () => this.ticker(v, lay.ticker, t), { dx: -22 });
         if (lay.friendsTab === null || v.friendsOpen)
-            enter(ctx, 'panels', () => this.friends(lay.friends, t), { dx: 22 });
+            enter(ctx, 'panels', () => this.friends(v, lay.friends, t), { dx: 22 });
         else {
             const tab = lay.friendsTab;
             enter(ctx, 'buttons', () => this.friendsTab(tab, t), { box: tab, i: 3 });
@@ -640,56 +657,68 @@ export class LobbyScreen {
         ctx.stroke();
     }
 
-    /** The friends panel: online count, empty places where friends will be, and the buttons that will add them. */
-    private friends(b: Box, t: number): void {
+    /**
+     * The friends panel: how many friends are online, a line per friend (online first: their face, name and where
+     * they are), or a word on adding some while there are none, and the buttons along the foot (the list, adding
+     * someone, and requests, with a badge for those waiting).
+     */
+    private friends(v: LobbyView, b: Box, t: number): void {
         const ctx = this.ctx;
         lobbyPanel(ctx, b, 9, t, 2.5);
-        // Online count and the switch beside it.
         ctx.textAlign = 'left';
         ctx.font = `6px ${ARCADE}`;
         ctx.fillStyle = '#cbbcf5';
-        ctx.fillText('ONLINE 0/0', b.x + 10, b.y + 12);
-        toggle(ctx, b.x + b.w - 30, b.y + 5.5, 19, 9.5, true);
-        // Friend rows, empty for now.
-        const rows = Math.max(3, Math.min(5, Math.floor((b.h - 80) / 32)));
-        for (let i = 0; i < rows; i++) {
-            const y = b.y + 22 + i * 32;
-            ctx.strokeStyle = 'rgba(214,204,250,0.25)';
-            ctx.setLineDash([2, 2]);
-            ctx.lineWidth = 0.8;
+        ctx.fillText(`ONLINE ${v.friendsOnline}/${v.friendsTotal}`, b.x + 10, b.y + 12);
+        toggle(ctx, b.x + b.w - 30, b.y + 5.5, 19, 9.5, v.friendsOnline > 0);
+        const rows = friendRows(b, v.friends.length);
+        rows.forEach((r, i) => {
+            const f = v.friends[i];
+            const cy = r.y + r.h / 2;
+            drawMedal(ctx, fairyById(f.avatar), r.x + 12, cy, 9.5, t);
+            ctx.textAlign = 'left';
+            ctx.font = `800 8px ${SANS}`;
+            ctx.fillStyle = '#ffffff';
+            ctx.fillText(f.name, r.x + 27, cy - 1, r.w - 30);
+            ctx.fillStyle = f.statusColor;
             ctx.beginPath();
-            ctx.arc(b.x + 20, y + 13, 10, 0, Math.PI * 2);
-            ctx.stroke();
-            ctx.setLineDash([]);
-            const shimmer = 0.1 + 0.07 * Math.sin(t * 2 + i);
-            ctx.fillStyle = `rgba(214,204,250,${shimmer})`;
-            roundRect(ctx, b.x + 36, y + 6, b.w - 74, 5, 2.5);
+            ctx.arc(r.x + 29.5, cy + 6.5, 2, 0, Math.PI * 2);
             ctx.fill();
-            roundRect(ctx, b.x + 36, y + 15, b.w - 92, 4, 2);
-            ctx.fill();
-            ctx.strokeStyle = `rgba(214,204,250,${shimmer + 0.1})`;
-            ctx.strokeRect(b.x + b.w - 24, y + 7, 12, 12);
+            ctx.font = `700 6.5px ${SANS}`;
+            ctx.fillText(f.status, r.x + 34, cy + 9, r.w - 36);
             ctx.fillStyle = 'rgba(214,204,250,0.12)';
-            ctx.fillRect(b.x + 8, y + 29, b.w - 16, 0.6);
+            ctx.fillRect(r.x, r.y + r.h - 0.6, r.w, 0.6);
+        });
+        if (!v.friends.length) {
+            const ny = b.y + b.h * 0.42;
+            ctx.textAlign = 'center';
+            ctx.font = `5.5px ${ARCADE}`;
+            ctx.fillStyle = '#ffe27a';
+            ctx.fillText(v.online ? 'NO FRIENDS YET' : 'FRIENDS ARE OFFLINE', b.x + b.w / 2, ny);
+            ctx.font = `700 7.5px ${SANS}`;
+            ctx.fillStyle = 'rgba(214,204,250,0.85)';
+            (v.online
+                ? ['Add them by name or ID', 'with the button below.']
+                : ['They need the game server.', 'Connect to see them.']
+            ).forEach((l, i) => ctx.fillText(l, b.x + b.w / 2, ny + 11 + i * 10, b.w - 10));
         }
-        const ny = b.y + 30 + rows * 32;
-        ctx.textAlign = 'center';
-        ctx.font = `5.5px ${ARCADE}`;
-        ctx.fillStyle = '#ffe27a';
-        ctx.fillText('FRIENDS COMING NEXT', b.x + b.w / 2, ny);
-        ctx.font = `700 7.5px ${SANS}`;
-        ctx.fillStyle = 'rgba(214,204,250,0.85)';
-        ['Add them by code, from your', 'matches or from World chat.'].forEach((l, i) =>
-            ctx.fillText(l, b.x + b.w / 2, ny + 11 + i * 10, b.w - 10),
-        );
-        // The buttons along the bottom: friends, add, requests.
+        // The buttons along the foot: the list, add, requests.
         const by = b.y + b.h - 16;
         ctx.fillStyle = 'rgba(214,204,250,0.12)';
-        ctx.fillRect(b.x + 6, by - 8, b.w - 12, 0.6);
-        [0, 1, 2].forEach(i => {
-            const x = b.x + b.w * (0.2 + i * 0.3);
+        ctx.fillRect(b.x + 6, by - 10, b.w - 12, 0.6);
+        friendButtons(b).forEach((bb, i) => {
+            const x = bb.x + bb.w / 2;
             smallOrb(ctx, x, by, 8);
             this.person(x, by + 0.5, i, '#f4ecff');
+            if (i === 2 && v.requests > 0) {
+                ctx.fillStyle = '#e8304a';
+                ctx.beginPath();
+                ctx.arc(x + 7, by - 7, 4.2, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.textAlign = 'center';
+                ctx.font = `900 5.5px ${SANS}`;
+                ctx.fillStyle = '#ffffff';
+                ctx.fillText(v.requests > 9 ? '9+' : String(v.requests), x + 7, by - 5);
+            }
         });
     }
 

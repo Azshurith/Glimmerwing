@@ -558,6 +558,45 @@
                 user-select: text;
                 -webkit-user-select: text;
             }
+            /* The Friends tab's row of friends to message, scrolling sideways; the one talking ringed in gold. */
+            .chat-friends {
+                display: flex;
+                gap: 0.4em;
+                overflow-x: auto;
+                padding: 0.45em 0.7em 0.35em;
+                border-bottom: 1px solid rgba(255, 212, 92, 0.25);
+                flex: none;
+            }
+            .chat-friends[hidden] {
+                display: none;
+            }
+            .chat-friend {
+                flex: none;
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                gap: 0.2em;
+                width: 4.2em;
+                padding: 0.3em 0.2em;
+                border: 1px solid rgba(255, 255, 255, 0.08);
+                border-radius: 0.6em;
+                background: rgba(255, 255, 255, 0.04);
+                color: #d6ccfa;
+                font: inherit;
+                font-size: 0.72em;
+                cursor: pointer;
+            }
+            .chat-friend small {
+                max-width: 100%;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+            }
+            .chat-friend[aria-pressed='true'] {
+                border-color: #ffd45c;
+                background: rgba(255, 212, 92, 0.16);
+                color: #fff3c9;
+            }
             .chat-log li,
             .chat-preview {
                 display: flex;
@@ -1582,6 +1621,23 @@
                 font-size: 0.8rem;
                 border-radius: 0;
             }
+            /* The Friends board's text box: the game draws the box; this is only the text, laid over it. */
+            #friend-input {
+                position: absolute;
+                z-index: 4;
+                margin: 0;
+                padding: 0;
+                border: 0;
+                outline: none;
+                background: transparent;
+                color: #ffffff;
+                caret-color: #ffd86b;
+                font-family: 'Nunito', system-ui, sans-serif;
+                font-weight: 700;
+            }
+            #friend-input::placeholder {
+                color: rgba(224, 214, 255, 0.55);
+            }
         </style>
     </head>
     <body>
@@ -1598,13 +1654,7 @@
                             <button type="button" class="chat-tab" role="tab" data-ch="world" aria-selected="true">
                                 <span>World</span>
                             </button>
-                            <button
-                                type="button"
-                                class="chat-tab soon"
-                                role="tab"
-                                data-ch="friends"
-                                aria-selected="false"
-                            >
+                            <button type="button" class="chat-tab" role="tab" data-ch="friends" aria-selected="false">
                                 <span>Friends</span>
                             </button>
                             <button

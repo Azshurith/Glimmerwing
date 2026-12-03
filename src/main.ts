@@ -184,6 +184,62 @@ game.onWantGuide = () => (location.href = 'guide.html');
 // The lobby's chat panel (src/page/chat-panel.ts): World chat, polled while the lobby shows.
 const chat = initChatPanel({ game, account: game.account, canvas });
 
+// The Friends board's text box (its search, or the name to add): a real input laid over the box the canvas draws,
+// so phones bring up their keyboard and typing works as anywhere on a page.
+const friendInput = document.createElement('input');
+friendInput.id = 'friend-input';
+friendInput.type = 'text';
+friendInput.maxLength = 40;
+friendInput.autocomplete = 'off';
+friendInput.spellcheck = false;
+friendInput.hidden = true;
+screenEl.append(friendInput);
+friendInput.addEventListener('input', () => game.setFriendsText(friendInput.value));
+friendInput.addEventListener('keydown', e => {
+    if (e.key === 'Enter') {
+        e.preventDefault();
+        game.submitFriend();
+    } else if (e.key === 'Escape') {
+        e.preventDefault();
+        friendInput.blur();
+        canvas.focus();
+    }
+});
+/** Lay the friends text box over the board's box while it shows (hidden otherwise). */
+function syncFriendInput(): void {
+    const f = game.friendsInput;
+    if (!f) {
+        if (!friendInput.hidden) {
+            if (document.activeElement === friendInput) canvas.focus();
+            friendInput.hidden = true;
+        }
+        return;
+    }
+    const px = screenEl.clientWidth / renderer.viewW,
+        x0 = renderer.layout === 'tall' ? 0 : renderer.viewX;
+    friendInput.hidden = false;
+    friendInput.style.left = `${(f.box.x + x0) * px}px`;
+    friendInput.style.top = `${f.box.y * px}px`;
+    friendInput.style.width = `${f.box.w * px}px`;
+    friendInput.style.height = `${f.box.h * px}px`;
+    friendInput.style.fontSize = `${f.box.h * px * 0.56}px`;
+    friendInput.placeholder = f.hint;
+    if (document.activeElement !== friendInput && friendInput.value !== f.value) friendInput.value = f.value;
+}
+
+/** Where the player last told the server they were, and when (ms), so friends see them in the lobby or a match. */
+let presence = '',
+    presenceAt = 0;
+/** Tell the server where the player is when that changes, and every 25 s while it doesn't. */
+function syncPresence(): void {
+    const where = game.presence,
+        now = performance.now();
+    if (where === presence && now - presenceAt < 25_000) return;
+    presence = where;
+    presenceAt = now;
+    void game.account.checkIn(where);
+}
+
 let shownMode = '',
     shownPhase = '',
     shownLayout = '',
@@ -197,6 +253,8 @@ let shownViewW = 0;
 function syncPage(): void {
     settings.sync();
     chat.sync();
+    syncFriendInput();
+    syncPresence();
     // The layout changes with the phase and the orientation: refit to its shape.
     if (renderer.layout !== shownLayout || renderer.viewW !== shownViewW) {
         shownLayout = screenEl.dataset.layout = renderer.layout;

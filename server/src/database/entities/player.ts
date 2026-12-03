@@ -23,6 +23,10 @@ export class Player extends Timestamped {
     @Column({ name: 'chat_bubble', type: 'varchar', length: 16, default: 'night' })
     chatBubble!: string;
 
+    /** What the gifts friends have sent them come to. */
+    @Column({ type: 'int', unsigned: true, default: 0 })
+    stardust!: number;
+
     @Column({ name: 'seen_at', type: 'datetime' })
     seenAt!: Date;
 }
