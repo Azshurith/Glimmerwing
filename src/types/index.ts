@@ -17,5 +17,6 @@ export type * from './progress';
 export type * from './replay';
 export type * from './scenery';
 export type * from './screens';
+export type * from './social';
 export type * from './sprites';
 export type * from './waves';

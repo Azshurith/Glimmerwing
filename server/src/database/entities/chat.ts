@@ -1,7 +1,7 @@
 import { Column, Entity, PrimaryGeneratedColumn } from 'typeorm';
 import { Timestamped } from './columns';
 
-/** A chat message on a channel ('world'; friends', lobbies' and guilds' channels later). */
+/** A chat message on a channel ('world', or 'direct' for a private message to a friend; lobbies' and guilds' later). */
 @Entity('players_messages')
 export class ChatRow extends Timestamped {
     @PrimaryGeneratedColumn({ type: 'bigint', unsigned: true })
@@ -12,6 +12,10 @@ export class ChatRow extends Timestamped {
 
     @Column({ name: 'player_id', type: 'int', unsigned: true })
     playerId!: number;
+
+    /** Who a private message (on the 'direct' channel) is for; null on a channel everyone reads. */
+    @Column({ name: 'to_player_id', type: 'int', unsigned: true, nullable: true })
+    toPlayerId!: number | null;
 
     @Column({ type: 'varchar', length: 200 })
     body!: string;
