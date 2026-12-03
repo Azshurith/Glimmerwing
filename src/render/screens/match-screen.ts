@@ -610,7 +610,9 @@ export class MatchScreen {
         // A row per number: rounds won first, then the columns.
         const rows: [string, number, number, boolean][] = [
             ['ROUNDS WON', s.sides[0].roundsWon, s.sides[1].roundsWon, false],
-            ...COLUMNS.map(c => [c.long, c.get(s.sides[0]), c.get(s.sides[1]), !!c.low] as [string, number, number, boolean]),
+            ...COLUMNS.map(
+                c => [c.long, c.get(s.sides[0]), c.get(s.sides[1]), !!c.low] as [string, number, number, boolean],
+            ),
         ];
         const y0 = 640,
             rh = 84,
@@ -649,16 +651,7 @@ export class MatchScreen {
             ctx.fillStyle = '#ffffff';
             ctx.fillText(solo ? 'RUN' : `ROUND ${i + 1}  •  ${clock(r.seconds)}`, 100, y + 80, 700);
             const line = solo ? `SURVIVED ${clock(r.seconds)}` : who === null ? 'NO WINNER' : `${v.labels[who]} WON`;
-            arcadeText(
-                ctx,
-                line,
-                1720,
-                y + 86,
-                54,
-                gold ? this.gold : ['#ffffff', '#bff4ff', '#5ad8ff'],
-                'right',
-                800,
-            );
+            arcadeText(ctx, line, 1720, y + 86, 54, gold ? this.gold : ['#ffffff', '#bff4ff', '#5ad8ff'], 'right', 800);
         });
     }
 
