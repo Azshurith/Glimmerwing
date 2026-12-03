@@ -301,12 +301,7 @@ export class MapScreen {
         }
         enter(ctx, 'hint', () =>
             inMock(() => {
-                const [x, y, w, h] = mock.hint;
-                // The keycaps at the mockup's scale (they're drawn in view units, 6 high).
-                const k = 7;
-                ctx.save();
-                ctx.translate(x + w / 2, y + h / 2 + 2);
-                ctx.scale(k, k);
+                const [x, , w] = mock.hint;
                 keyHints(
                     ctx,
                     [
@@ -314,17 +309,15 @@ export class MapScreen {
                         [['ENTER'], 'PLAY'],
                         [['ESC'], 'BACK'],
                     ],
-                    0,
-                    0,
+                    x + w / 2,
                     v.touch
                         ? [
                               [['TAP'], 'A STAGE TO PLAY'],
                               [['BACK'], 'RETURN'],
                           ]
                         : null,
-                    { maxW: (w - 300) / k },
+                    { maxW: w - 300 },
                 );
-                ctx.restore();
             }),
         );
     }

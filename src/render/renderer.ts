@@ -41,7 +41,7 @@ import { drawChargeRing, drawChargeShot, drawFairy } from './entities/fairy';
 import { mapById, mapForSeed } from '@/data/maps';
 import { Hud } from './hud';
 import { SkyScenery } from './scenery/scenery';
-import { drawNight } from './screens/ornate';
+import { drawNight, setHintUnit } from './screens/ornate';
 import { ARCADE } from './theme';
 import { MapScreen } from './screens/map-screen';
 import { LobbyScreen } from './screens/lobby-screen';
@@ -170,6 +170,7 @@ export class Renderer {
         const w = this.viewW,
             h = this.viewH;
         ctx.setTransform(canvas.width / w, 0, 0, canvas.height / h, 0, 0);
+        setHintUnit(canvas.width / w);
         ctx.fillStyle = '#100b24';
         ctx.fillRect(0, 0, w, h);
         this.scenery.beginFrame();

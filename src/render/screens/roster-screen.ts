@@ -839,7 +839,6 @@ export class RosterScreen {
                     [['ESC'], 'BACK'],
                 ],
                 L.W / 2,
-                tall ? H - 12 : H - 9,
                 v.touch
                     ? [
                           [['TAP'], 'A FAIRY'],
@@ -915,7 +914,6 @@ export class RosterScreen {
                     [['ESC'], 'BACK'],
                 ],
                 C.VIEW_W / 2,
-                C.VIEW_H - 9,
                 v.touch
                     ? [
                           [['TAP'], 'A FAIRY'],

@@ -626,14 +626,9 @@ export class SelectScreen {
             ctx.globalAlpha = 1;
         }
         if (v.keys.length) {
-            // The keycaps at the mockup's scale (they're drawn in view units, 6 high), kept between the two cards.
-            const [x, y, w, h] = this.mock.sub,
-                k = 7;
-            ctx.save();
-            ctx.translate(x + w / 2, y + h / 2 + 2);
-            ctx.scale(k, k);
-            keyHints(ctx, v.keys, 0, 0, null, { maxW: (w + 160) / k });
-            ctx.restore();
+            // Kept between the two cards.
+            const [x, , w] = this.mock.sub;
+            keyHints(ctx, v.keys, x + w / 2, null, { maxW: w + 160 });
         }
     }
 
