@@ -7,6 +7,7 @@ import { randomBytes } from 'node:crypto';
 import type { DataSource, Repository } from 'typeorm';
 import type { Catalog } from './catalog';
 import { fromJson } from './database/entities/columns';
+import { GUILD_XP } from '@/data/guilds';
 import { ChatRow } from './database/entities/chat';
 import { EndlessRun } from './database/entities/endless-run';
 import { MatchRow } from './database/entities/match';
@@ -239,6 +240,19 @@ export class Store {
             seconds: m.seconds,
             replayId: m.replayId ?? null,
         });
+        const xp = m.won ? GUILD_XP.win + GUILD_XP.perTrophy * Math.max(0, m.trophyDelta) : GUILD_XP.loss;
+        await this.creditGuild(id, xp);
+    }
+
+    /** Add `xp` to the guild player `id` is in (if any), and to what they've brought it. */
+    async creditGuild(id: number, xp: number): Promise<void> {
+        if (xp <= 0) return;
+        await this.rows(
+            `UPDATE guilds g JOIN guilds_members m ON m.guild_id = g.id AND m.deleted_at IS NULL
+             SET g.xp = g.xp + ?, m.contributed = m.contributed + ?
+             WHERE m.player_id = ? AND g.deleted_at IS NULL`,
+            [xp, xp, id],
+        );
     }
 
     /** The player's latest matches, newest first. */
@@ -322,6 +336,7 @@ export class Store {
             bestChain: r.bestChain,
             replayId: r.replayId ?? null,
         });
+        await this.creditGuild(id, Math.floor((r.seconds / 60) * GUILD_XP.endlessPerMinute));
         return this.endlessRank(id);
     }
 

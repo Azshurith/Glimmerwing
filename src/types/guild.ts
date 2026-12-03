@@ -1,0 +1,106 @@
+// Guilds: what the API hands out about them.
+import type { FriendStatus } from './social';
+
+/** A guild's banner: which cloth shape, emblem, frame, pattern and colour (indexes into data/guilds.ts). */
+export interface GuildBanner {
+    shape: number;
+    emblem: number;
+    frame: number;
+    pattern: number;
+    color: number;
+}
+
+/** A weekly guild quest: its code, what it asks, how much, and the XP it brings. */
+export interface GuildQuestDef {
+    code: 'wins' | 'trophies' | 'endless';
+    name: string;
+    target: number;
+    xp: number;
+}
+
+/** A guild as the lists show it. */
+export interface GuildSummary {
+    id: number;
+    name: string;
+    tag: string;
+    motto: string;
+    level: number;
+    xp: number;
+    members: number;
+    cap: number;
+    /** All its members' trophies, its place by them, and its Guild War score this week. */
+    trophies: number;
+    rank: number;
+    war: number;
+    /** Whether anyone may join at once (or must ask). */
+    open: boolean;
+    banner: GuildBanner;
+    leader: { id: number; name: string; avatar: string };
+}
+
+/** A member of a guild: who, their level and trophies, their role, where they are, and the XP they've brought. */
+export interface GuildMember {
+    id: number;
+    name: string;
+    avatar: string;
+    level: number;
+    trophies: number;
+    role: GuildRole;
+    status: FriendStatus;
+    seen: string;
+    contributed: number;
+}
+
+/** A member's standing: the leader, an officer (answers requests, keeps the notice), or a member. */
+export type GuildRole = 'leader' | 'officer' | 'member';
+
+/** Someone asking to join a guild. */
+export interface GuildApplicant {
+    id: number;
+    name: string;
+    avatar: string;
+    level: number;
+    trophies: number;
+    at: string;
+}
+
+/** A weekly quest's progress. */
+export interface GuildQuest extends GuildQuestDef {
+    progress: number;
+    done: boolean;
+}
+
+/** The player's own guild, in full. */
+export interface MyGuild extends GuildSummary {
+    notice: string;
+    role: GuildRole;
+    roster: GuildMember[];
+    requests: GuildApplicant[];
+    quests: GuildQuest[];
+    /** Its place in this week's Guild War, and when the week ends. */
+    warRank: number;
+    weekEnds: string;
+    /** Whether the player has claimed today's gift, and what it's worth. */
+    giftClaimed: boolean;
+    gift: number;
+}
+
+/** GET /api/me/guild: the player's guild (or null), and the guilds they've asked to join. */
+export interface GuildMeResponse {
+    guild: MyGuild | null;
+    asked: (GuildSummary & { at: string })[];
+}
+
+/** A page of the guild list (GET /api/guilds). */
+export interface GuildListResponse {
+    guilds: GuildSummary[];
+    total: number;
+    page: number;
+    pages: number;
+}
+
+/** A guild's public face (GET /api/guilds/<id>): it, its notice and its members. */
+export interface GuildDetail extends GuildSummary {
+    notice: string;
+    roster: GuildMember[];
+}
