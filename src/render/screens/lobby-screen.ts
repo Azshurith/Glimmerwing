@@ -214,11 +214,10 @@ function designLayout(layout: Layout, H: number, bleed: number): LobbyLayout {
     const side = compact ? 116 : 128,
         isle = compact ? 80 : 90;
     const road = { x: W / 2 - 64, y: 208, w: 128, h: 17 };
-    const bar = { x: L + 14, y: 262, w: R - L - 28, h: 38 };
-    // PLAY's gold face, sized and placed as on the UI kit's sheet, where the bar's halves end flush against it: the
-    // sheet's bar is 194 pixels high, the face 680 by 218 and 10 above the bar's top.
-    const k = bar.h / 194;
-    const play = { x: W / 2 - 340 * k, y: bar.y - 10 * k, w: 680 * k, h: 218 * k };
+    // The bar along the foot, kept clear of the key hints under it (which sit at the same height on every screen),
+    // with PLAY's gold capsule standing a little proud of it in the middle.
+    const bar = { x: L + 14, y: 255, w: R - L - 28, h: 34 };
+    const play = { x: W / 2 - 68, y: bar.y - 3, w: 136, h: 38 };
     return {
         play,
         tiles: MODE_TILES.map(m => ({ x: W / 2 + m.x * 1.1, y: 194 + m.y * 1.1, d: m.d * 1.1 })),
@@ -1834,10 +1833,10 @@ export class LobbyScreen {
     }
 
     /**
-     * The PLAY button, raised in the middle of the bar, as on the painted kit: a heavy setting (a dark outline, a broad
-     * band of gold lit from above, a bright bead and a dark groove), a glossy gold face, PLAY in big dark letters with a
-     * light rim, a swept gold wing either side of it, and the jewelled star crest standing on top; light sweeps over
-     * it, more often while it has the cursor, when it also glows.
+     * The PLAY button, raised in the middle of the bar: a heavy setting (a dark outline, a broad band of gold lit from
+     * above, a bright bead and a dark groove), a glossy gold face, a play triangle and PLAY in heavy dark letters with a
+     * light rim, and the jewelled star crest standing on top; light sweeps over it, more often while it has the cursor,
+     * when it also glows.
      */
     private playButton(v: LobbyView, b: Box, t: number, tall: boolean): void {
         const ctx = this.ctx;
@@ -1901,30 +1900,35 @@ export class LobbyScreen {
         roundRect(ctx, b.x + 1.3, b.y + 1.3, b.w - 2.6, b.h - 2.6, r - 1.3);
         ctx.stroke();
         ctx.restore();
-        // PLAY, big and dark with a light rim, between its two wings.
-        const size = tall ? 20 : 27;
-        ctx.font = `${size}px ${ARCADE}`;
-        const half = ctx.measureText('PLAY').width / 2;
-        for (const dir of [-1, 1]) sweptWing(ctx, cx + dir * (half + 2), cy + b.h * 0.12, b.h * 0.7, dir);
-        const ty = cy + size * 0.36;
+        // A play triangle and PLAY, in heavy dark letters with a light rim.
+        const size = b.h * 0.5;
+        ctx.font = `900 ${size}px ${SANS}`;
+        const tw = ctx.measureText('PLAY').width,
+            tri = size * 0.6,
+            gap = size * 0.28,
+            x0 = cx - (tw + tri + gap) / 2,
+            ty = cy + size * 0.36;
         ctx.save();
-        ctx.textAlign = 'center';
         ctx.lineJoin = 'round';
-        // A soft shadow, a dark outer edge, a light rim, then the letters in dark brown shading down.
-        ctx.fillStyle = 'rgba(90,40,0,0.35)';
-        ctx.fillText('PLAY', cx + 0.8, ty + 1.6);
-        ctx.strokeStyle = '#2a0e04';
-        ctx.lineWidth = size * 0.26;
-        ctx.strokeText('PLAY', cx, ty);
-        ctx.strokeStyle = '#fff4c8';
-        ctx.lineWidth = size * 0.1;
-        ctx.strokeText('PLAY', cx, ty);
+        ctx.beginPath();
+        ctx.moveTo(x0, cy - tri * 0.56);
+        ctx.lineTo(x0 + tri, cy);
+        ctx.lineTo(x0, cy + tri * 0.56);
+        ctx.closePath();
+        ctx.strokeStyle = 'rgba(255,248,214,0.9)';
+        ctx.lineWidth = size * 0.14;
+        ctx.stroke();
+        ctx.fillStyle = '#3a1206';
+        ctx.fill();
+        ctx.textAlign = 'left';
+        ctx.fillStyle = 'rgba(90,40,0,0.3)';
+        ctx.fillText('PLAY', x0 + tri + gap + 0.6, ty + 1.2);
+        ctx.strokeText('PLAY', x0 + tri + gap, ty);
         const ink = ctx.createLinearGradient(0, ty - size * 0.8, 0, ty);
         ink.addColorStop(0, '#6a2e10');
-        ink.addColorStop(0.5, '#3a1206');
-        ink.addColorStop(1, '#1e0a04');
+        ink.addColorStop(1, '#2a0c04');
         ctx.fillStyle = ink;
-        ctx.fillText('PLAY', cx, ty);
+        ctx.fillText('PLAY', x0 + tri + gap, ty);
         ctx.restore();
         // The light sweeping over the face and the setting.
         shine(ctx, face, b.x, b.y, b.w, b.h, t, 1, on ? 2.6 : 4);
@@ -1932,7 +1936,7 @@ export class LobbyScreen {
         // The crest: the jewelled gold star standing on the setting's top, little stars twinkling beside it.
         ctx.save();
         ctx.translate(cx, b.y - o - 0.5);
-        const ck = tall ? 0.13 : 0.19;
+        const ck = tall ? 0.11 : 0.14;
         ctx.scale(ck, ck);
         frameCrest(ctx, 0, 0, t);
         ctx.restore();
