@@ -12,7 +12,7 @@ import { tallMenuFit } from './menu-fit';
 import type { DemoDraw } from './roster-screen';
 import { demoFrame, drawDemoMeadow, paintedDemo, trayBar } from './roster-screen';
 import { PieceAtlas } from './kit';
-import { kitReady } from './kit-ui';
+import { kitReady, mockFit } from './kit-ui';
 import type { MockFit } from './kit-ui';
 import { MAPS_KIT } from '@/data/maps-kit';
 import kitUrl from '@/../assets/ui/maps-kit.png';
@@ -64,6 +64,14 @@ export function mapsMedallions(layout: Layout, h: number = C.TALL_H, bleed = 0):
         }));
     }
     if (layout !== 'tall') return designMedallions('wide', 0, bleed);
+    if (painted()) {
+        const { tray, trayW } = tallMapsFit(h);
+        return discXs(trayW).map(x => ({
+            x: tray.x + x * tray.s,
+            y: tray.y + TRAY.discY * tray.s,
+            r: (TRAY.discR + 20) * tray.s,
+        }));
+    }
     const f = tallMenuFit(h);
     return designMedallions('tall', tallShift(f.h)).map(m => ({ x: f.x + m.x * f.s, y: m.y * f.s, r: m.r * f.s }));
 }
@@ -149,6 +157,32 @@ function discXs(trayW: number): number[] {
     return MAPS.map((_, i) => -inner / 2 + step * (i + 0.5));
 }
 
+/**
+ * The phone's (tall layout's) Maps screen, in the same 2x pixels and at the same size as the landscape one: the
+ * heading beside the page's Back button, then the landscape's stage plate, difficulty, blurb and monster cards across
+ * the whole width, the live preview in its frame under them, and the stages' tray (a little smaller, to fit them all).
+ */
+const TALL = {
+    area: [0, 0, 1820, 2560],
+    title: [380, 10, 1300, 174],
+    infoR: 1790,
+    demo: [910, 1190, 1060, 36, 36, 36],
+    tray: { y: 2420, s: 0.8, w: 1780 },
+} as const;
+
+/** How the phone's Maps screen sits in a tall view `h` high, and its tray's own fit (its middle at the tray's x 0). */
+function tallMapsFit(h: number): { f: MockFit; tray: MockFit; trayW: number } {
+    const [x0, y0, x1, y1] = TALL.area;
+    const f = mockFit(C.TALL_W, h, 0, x0, y0, x1, y1, 22),
+        T = TALL.tray,
+        s = f.s * T.s;
+    return {
+        f,
+        tray: { s, x: f.x + 910 * f.s, y: f.y + T.y * f.s - TRAY.y * s },
+        trayW: T.w / T.s,
+    };
+}
+
 /** Whether landscape Maps is drawn from its painted pieces (once they've loaded). */
 const painted = () => KIT.ready() && kitReady();
 
@@ -173,6 +207,10 @@ export class MapsScreen {
     draw(v: MapsView, t: number, layout: Layout = 'wide', h: number = C.TALL_H, bleed = 0, demo?: DemoDraw): void {
         const ctx = this.ctx;
         const tall = layout === 'tall';
+        if (tall && painted()) {
+            this.drawTall(v, t, h, demo);
+            return;
+        }
         ctx.save();
         let H: number = C.VIEW_H,
             dy = 0;
@@ -295,6 +333,66 @@ export class MapsScreen {
                 v.touch ? 'TAP A MAP  ·  ◀ BACK' : null,
             ),
         );
+    }
+
+    /**
+     * The phone's Maps screen, built from the landscape one's pieces: the painted heading pinned beside the Back
+     * button, the stage's plate, difficulty, blurb and monsters across the width, the live preview in its frame, and the
+     * stages' discs along the tray.
+     */
+    private drawTall(v: MapsView, t: number, h: number, draw?: DemoDraw): void {
+        const ctx = this.ctx,
+            { f, tray, trayW } = tallMapsFit(h),
+            map = MAPS[v.index],
+            locked = v.locked[v.index],
+            stage = stageFor(map.id);
+        ctx.save();
+        enter(ctx, 'bg', () => ornateScreen(ctx, t, C.TALL_W, h, 0, '', true));
+        const d = paintedDemo(TALL.demo);
+        enter(ctx, 'panels', () => drawDemoMeadow(ctx, f, d, draw ?? null, v.caption), { dy: 10 });
+        /** Runs `fn` in the mockup's pixels under `fit`. */
+        const inFit = (fit: MockFit, fn: () => void) => {
+            ctx.save();
+            ctx.translate(fit.x, fit.y);
+            ctx.scale(fit.s, fit.s);
+            fn();
+            ctx.restore();
+        };
+        enter(ctx, 'bar', () =>
+            inFit(f, () => {
+                const [x, y, w, hh] = TALL.title;
+                ctx.translate(0, (2 - f.y) / f.s);
+                KIT.draw(ctx, 'title', x, y, w, hh);
+                KIT.glint(ctx, 'title', x, y, w, hh, t, 0.2, 7);
+            }),
+        );
+        enter(ctx, 'panels', () => inFit(f, () => demoFrame(ctx, d)), { dy: 10 });
+        enter(ctx, 'panels', () => inFit(f, () => this.paintedInfo(map, v.index, locked, stage, t, TALL.infoR)), {
+            dy: 10,
+        });
+        const xs = discXs(trayW);
+        enter(ctx, 'buttons', () => inFit(tray, () => trayBar(ctx, -trayW / 2, TRAY.y - TRAY.h / 2, trayW, TRAY.h)));
+        MAPS.forEach((m, i) =>
+            enter(
+                ctx,
+                'buttons',
+                () => inFit(tray, () => this.paintedDisc(m, i, xs[i], v.locked[i], i === v.index, t)),
+                { i },
+            ),
+        );
+        enter(ctx, 'hint', () =>
+            keyHints(
+                ctx,
+                [
+                    [['◀', '▶'], 'BROWSE'],
+                    [['ESC'], 'BACK'],
+                ],
+                C.TALL_W / 2,
+                h - 12,
+                v.touch ? 'TAP A MAP  ·  ◀ BACK' : null,
+            ),
+        );
+        ctx.restore();
     }
 
     /** A gold edge along `path`, drawn in code: a dark outline, then the gold. */
