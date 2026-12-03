@@ -332,13 +332,7 @@ export class SelectScreen {
         ctx.translate(f.x, f.y);
         ctx.scale(f.s, f.s);
         v.sides.forEach((side, i) => {
-            if (i === 0 || !v.solo)
-                enter(
-                    ctx,
-                    'panels',
-                    () => this.paintedCard(side, i, t),
-                    { dx: i ? 22 : -22 },
-                );
+            if (i === 0 || !v.solo) enter(ctx, 'panels', () => this.paintedCard(side, i, t), { dx: i ? 22 : -22 });
         });
         // On a phone the heading keeps to the top of the screen, beside the Back button, however tall it is.
         enter(ctx, 'bar', () => {
@@ -443,7 +437,12 @@ export class SelectScreen {
         });
         ctx.font = `italic 600 50px ${FONT}`;
         ctx.fillStyle = 'rgba(246,240,255,0.85)';
-        ctx.fillText(hidden ? 'Bomb ???' : `Bomb ${fy.bomb.name}  ·  Shot ${fy.chargeName}`, c.mid, R.skills, c.box[2] - 210);
+        ctx.fillText(
+            hidden ? 'Bomb ???' : `Bomb ${fy.bomb.name}  ·  Shot ${fy.chargeName}`,
+            c.mid,
+            R.skills,
+            c.box[2] - 210,
+        );
         // READY! stamp once chosen.
         if (s.done && !s.cpu) {
             ctx.save();

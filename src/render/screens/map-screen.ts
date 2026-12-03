@@ -358,8 +358,7 @@ export class MapScreen {
                 // The card's size against the landscape one's, for what's drawn over its window.
                 k = Math.min(1, (c.g.window[3] + 150) / (WIDE_CARD.window[3] + 150));
             this.cardFrame(c.x, cy, b, c.g, on, t, on ? 0.5 : 1.5 + i * 0.3);
-            if (random)
-                arcadeText(ctx, '?', c.x, cy - 10 * k, 300 * k, ['#ffffff', '#ffe08a', '#ff9a2e'], 'center');
+            if (random) arcadeText(ctx, '?', c.x, cy - 10 * k, 300 * k, ['#ffffff', '#ffe08a', '#ff9a2e'], 'center');
             else if (locked) {
                 drawPadlock(ctx, c.x, cy - 110 * k, 170 * k);
                 if (mapAvailable(map.id)) {
