@@ -86,8 +86,26 @@ export function mapsMedallions(
     }));
 }
 
-/** The phone tray's ◀ and ▶ buttons in view units (a little larger than drawn, for fingers): the tap targets. */
-export function mapsArrows(h: number = C.TALL_H, index = 0): { x: number; y: number; r: number }[] {
+/**
+ * The tray's ◀ and ▶ buttons in view units (a little larger than drawn, for fingers): the tap and click targets, on
+ * landscape's painted tray or the phone's.
+ */
+export function mapsArrows(
+    layout: Layout,
+    h: number = C.TALL_H,
+    bleed = 0,
+    index = 0,
+): { x: number; y: number; r: number }[] {
+    if (layout !== 'tall') {
+        if (!painted()) return [];
+        const f = mapsFits(bleed),
+            r = TRAY.h / 2;
+        return [-f.trayW / 2 + r, f.trayW / 2 - r].map(x => ({
+            x: f.tray.x + x * f.tray.s,
+            y: f.tray.y + TRAY.y * f.tray.s,
+            r: r * 0.7 * f.tray.s,
+        }));
+    }
     const f = tallMenuFit(h);
     return tallTray(tallShift(f.h), index).arrows.map(a => ({
         x: f.x + a.x * f.s,
@@ -264,7 +282,13 @@ export class MapsScreen {
                 ],
                 L.W / 2,
                 tall ? H - 12 : H - 9,
-                v.touch ? 'TAP A MAP  ·  ◀ BACK' : null,
+                v.touch
+                    ? [
+                          [['TAP'], 'A STAGE'],
+                          [['◀', '▶'], 'BROWSE'],
+                          [['BACK'], 'RETURN'],
+                      ]
+                    : null,
             ),
         );
         ctx.restore();
@@ -324,7 +348,13 @@ export class MapsScreen {
                 ],
                 C.VIEW_W / 2,
                 C.VIEW_H - 9,
-                v.touch ? 'TAP A MAP  ·  ◀ BACK' : null,
+                v.touch
+                    ? [
+                          [['TAP'], 'A STAGE'],
+                          [['◀', '▶'], 'BROWSE'],
+                          [['BACK'], 'RETURN'],
+                      ]
+                    : null,
             ),
         );
     }

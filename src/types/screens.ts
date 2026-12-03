@@ -2,6 +2,9 @@ import type { EndlessRank, LeaderEntry } from './account';
 import type { MatchStats } from './replay';
 import type { Fairy } from './characters';
 
+/** One group of a screen's key hints along its foot: the keys (each drawn as a gold-edged keycap), then what they do. */
+export type KeyHint = [string[], string];
+
 /** A roster medallion's place on screen; also the tap target. */
 export interface SelectCard {
     fairy: Fairy;
@@ -33,6 +36,8 @@ export interface SelectView {
     /** Whole seconds left to choose, or null for no timer. */
     timer: number | null;
     hints: string[];
+    /** The keys along the foot (a touchscreen's TAP and BACK, or the keyboard's). */
+    keys: KeyHint[];
     /** A solo run (Endless): no rival's panel, and the emblem names the mode with this line under it. */
     solo?: { title: string; line: string };
 }

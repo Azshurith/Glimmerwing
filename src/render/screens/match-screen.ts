@@ -4,7 +4,7 @@
 // attacks sent), with its big moments marked. The Scoreboard and Graphs come from playing the replay through.
 import * as C from '@/core/config';
 import { fairyById } from '@/data/characters';
-import type { Fairy, HighlightKind, Layout, MatchInfoView, MatchStats, MatchTab, SideStats } from '@/types';
+import type { Fairy, HighlightKind, KeyHint, Layout, MatchInfoView, MatchStats, MatchTab, SideStats } from '@/types';
 import { arcadeText, sparkle } from '@/render/draw';
 import { clock } from '@/render/hud';
 import { ARCADE, FONT, SANS } from '@/render/theme';
@@ -12,14 +12,14 @@ import { roundRect } from './emblems';
 import { tallMenuFit } from './menu-fit';
 import { drawKit } from './kit';
 import { PieceAtlas, shine } from './kit';
-import { kitHintBar, kitReady, mockBox } from './kit-ui';
+import { kitReady, mockBox } from './kit-ui';
 import type { MockFit } from './kit-ui';
 import kitUrl from '@/../assets/ui/match-kit.png';
 import goldUrl from '@/../assets/ui/match-kit-gold.png';
 import { MATCH_KIT } from '@/data/match-kit';
 import { drawMedal, drawPlayerCard, playerCardReady } from './profile-screen';
 import { enter } from '@/render/transition';
-import { goldGradient, ornateScreen, ornateTitle, pointed } from './ornate';
+import { goldGradient, keyHints, ornateScreen, ornateTitle, pointed } from './ornate';
 import { glassPanel, goldRoundFrame } from './roster-screen';
 
 /** How far the tall screen's content moves down to sit centred in a view `h` tall. */
@@ -299,15 +299,9 @@ export class MatchScreen {
         ctx.translate(0, -dy);
 
         enter(ctx, 'hint', () => {
-            if (kitReady() && !v.touch) kitHintBar(ctx, W / 2, tall ? H - 16 : H - 10.5, Math.min(W - 16, 300), 15);
-            ctx.textAlign = 'center';
-            ctx.font = `7px ${ARCADE}`;
-            ctx.fillStyle = 'rgba(203,188,245,0.75)';
-            const keys =
-                v.tab === 'graphs'
-                    ? '◀ ▶ TABS  ·  ▲ ▼ GRAPHS  ·  ENTER WATCHES  ·  ESC BACK'
-                    : '◀ ▶ TABS  ·  ENTER WATCHES  ·  ESC BACK';
-            ctx.fillText(v.touch ? '◀ BACK TO THE HISTORY' : keys, W / 2, tall ? H - 14 : H - 8, W - 16);
+            keyHints(ctx, matchKeys(v.tab), W / 2, tall ? H - 12 : H - 8, v.touch ? MATCH_TOUCH_KEYS : null, {
+                maxW: W - 16,
+            });
         });
         ctx.restore();
     }
@@ -358,14 +352,14 @@ export class MatchScreen {
         const [, hy, hw, hh] = MOCK.hint;
         enter(ctx, 'hint', () => {
             hintBar(ctx, MID - hw / 2, hy + 10, hw, hh - 20);
-            ctx.textAlign = 'center';
-            ctx.font = `800 40px ${SANS}`;
-            ctx.fillStyle = '#ffffff';
-            const keys =
-                v.tab === 'graphs'
-                    ? '◀ ▶ TABS  ·  ▲ ▼ GRAPHS  ·  ENTER WATCHES  ·  ESC BACK'
-                    : '◀ ▶ TABS  ·  ENTER WATCHES  ·  ESC BACK';
-            ctx.fillText(v.touch ? '◀ BACK TO THE HISTORY' : keys, MID, hy + hh * 0.62, hw - 150);
+            // The keycaps at the mockup's scale (they're drawn in view units, 6 high).
+            ctx.save();
+            ctx.translate(MID, hy + hh / 2 + 2);
+            ctx.scale(HINT_SCALE, HINT_SCALE);
+            keyHints(ctx, matchKeys(v.tab), 0, 0, v.touch ? MATCH_TOUCH_KEYS : null, {
+                maxW: (hw - 150) / HINT_SCALE,
+            });
+            ctx.restore();
         });
         ctx.restore();
         // The chart is drawn in view units inside its frame, so its lines and lettering stay crisp.
@@ -1336,6 +1330,25 @@ function ringShine(ctx: CanvasRenderingContext2D, x: number, y: number, r: numbe
     sparkle(ctx, x + Math.cos(a + 0.5) * (r + 8), y + Math.sin(a + 0.5) * (r + 8), 16);
     ctx.restore();
 }
+
+/** How much larger the landscape hint bar's keycaps are drawn than view units, in its mockup's pixels. */
+const HINT_SCALE = 6.4;
+
+/** The match details' key hints: tabs, the graphs (on Graphs), watching the replay, and back. */
+function matchKeys(tab: string): KeyHint[] {
+    return [
+        [['◀', '▶'], 'TABS'],
+        ...(tab === 'graphs' ? [[['▲', '▼'], 'GRAPHS'] as KeyHint] : []),
+        [['ENTER'], 'WATCH'],
+        [['ESC'], 'BACK'],
+    ];
+}
+
+/** The match details' hints on a touchscreen. */
+const MATCH_TOUCH_KEYS: KeyHint[] = [
+    [['TAP'], 'A TAB OR BUTTON'],
+    [['BACK'], 'TO THE HISTORY'],
+];
 
 /** The hint bar along the foot over (x, y, w, h): a dark capsule in a gold rim. */
 function hintBar(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number): void {

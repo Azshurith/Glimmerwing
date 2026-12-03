@@ -12,6 +12,7 @@ import { enter } from '@/render/transition';
 import { mockFit } from './kit-ui';
 import type { MockFit } from './kit-ui';
 import { goldEdge } from './lobby-screen';
+import { keyHints } from './ornate';
 import { edgeTones, tracedPlate, tracedRing, tracedStar, tracedTitle, tracedVs } from './traced';
 
 /**
@@ -624,13 +625,15 @@ export class SelectScreen {
             );
             ctx.globalAlpha = 1;
         }
-        if (v.hints[1]) {
-            const [x, y, w, h] = this.mock.sub;
-            tracedPlate(ctx, x, y + 8, w, h - 16, 40, t, 3.4, 'lilac', 6);
-            ctx.textAlign = 'center';
-            ctx.font = `44px ${ARCADE}`;
-            ctx.fillStyle = '#d8c8ff';
-            ctx.fillText(v.hints[1], x + w / 2, y + h / 2 + 16, w - 160);
+        if (v.keys.length) {
+            // The keycaps at the mockup's scale (they're drawn in view units, 6 high), kept between the two cards.
+            const [x, y, w, h] = this.mock.sub,
+                k = 7;
+            ctx.save();
+            ctx.translate(x + w / 2, y + h / 2 + 2);
+            ctx.scale(k, k);
+            keyHints(ctx, v.keys, 0, 0, null, { maxW: (w + 160) / k });
+            ctx.restore();
         }
     }
 

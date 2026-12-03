@@ -298,8 +298,14 @@ export class ProfileScreen {
                 tall ? H - 12 : H - 6,
                 v.touch
                     ? v.tab === 'history'
-                        ? 'TAP A GAME FOR ITS DETAILS'
-                        : 'TAP MATCH HISTORY FOR YOUR GAMES'
+                        ? [
+                              [['TAP'], 'A GAME FOR ITS DETAILS'],
+                              [['BACK'], 'RETURN'],
+                          ]
+                        : [
+                              [['TAP'], 'A TAB'],
+                              [['BACK'], 'RETURN'],
+                          ]
                     : null,
             ),
         );
@@ -363,8 +369,14 @@ export class ProfileScreen {
                 H - 8,
                 v.touch
                     ? v.tab === 'history'
-                        ? 'TAP A GAME FOR ITS DETAILS'
-                        : 'TAP MATCH HISTORY FOR YOUR GAMES'
+                        ? [
+                              [['TAP'], 'A GAME FOR ITS DETAILS'],
+                              [['BACK'], 'RETURN'],
+                          ]
+                        : [
+                              [['TAP'], 'A TAB'],
+                              [['BACK'], 'RETURN'],
+                          ]
                     : null,
             ),
         );

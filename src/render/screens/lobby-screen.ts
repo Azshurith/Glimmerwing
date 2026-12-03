@@ -21,7 +21,7 @@ import { STAGES } from '@/data/stages';
 import { drawPadlock } from './map-screen';
 import { shine } from './kit';
 import { frameCrest } from './roster-screen';
-import { drawFlowers, drawNight, goldGradient, ornateTitle, pointed } from './ornate';
+import { drawFlowers, drawNight, goldGradient, keyHints, ornateTitle, pointed } from './ornate';
 
 /** A box, in design or view units. */
 export interface Box {
@@ -321,12 +321,21 @@ export class LobbyScreen {
         enter(ctx, 'buttons', () => this.bottomBar(v, lay, t, tall), { i: 1, dy: 10 });
         enter(ctx, 'buttons', () => this.playButton(v, lay.play, t, tall), { box: lay.play, i: 2 });
         if (!v.touch && !tall && !v.chatOpen) {
-            enter(ctx, 'hint', () => {
-                ctx.textAlign = 'center';
-                ctx.font = `5px ${ARCADE}`;
-                ctx.fillStyle = 'rgba(203,188,245,0.65)';
-                ctx.fillText('◀ ▶ CHOOSE  ·  ▲ STAGES  ·  ENTER PICKS  ·  T CHAT', isle.x, H - 5, 260);
-            });
+            enter(ctx, 'hint', () =>
+                keyHints(
+                    ctx,
+                    [
+                        [['◀', '▶'], 'CHOOSE'],
+                        [['▲'], 'STAGES'],
+                        [['ENTER'], 'PICK'],
+                        [['T'], 'CHAT'],
+                    ],
+                    isle.x,
+                    H - 6,
+                    null,
+                    { maxW: 260 },
+                ),
+            );
         }
         if (v.picking) this.modePicker(v, lay, t, stage, W, H, bleed, tall);
         if (v.roadOpen) this.trophyRoad(v, lay, t, stage, W, H, bleed, tall);
@@ -817,11 +826,23 @@ export class LobbyScreen {
         ctx.moveTo(cb.x + cb.w / 2 + k, cb.y + cb.h / 2 - k);
         ctx.lineTo(cb.x + cb.w / 2 - k, cb.y + cb.h / 2 + k);
         ctx.stroke();
-        ctx.textAlign = 'center';
-        ctx.font = `5.5px ${ARCADE}`;
-        ctx.fillStyle = 'rgba(203,188,245,0.75)';
-        const hint = v.touch ? 'TAP A MODE TO PLAY  ·  ✕ TO CLOSE' : 'ARROWS CHOOSE  ·  ENTER PLAYS  ·  ESC CLOSES';
-        ctx.fillText(hint, W / 2, H - (tall ? 16 : 5), W - 20);
+        keyHints(
+            ctx,
+            [
+                [['◀', '▶', '▲', '▼'], 'CHOOSE'],
+                [['ENTER'], 'PLAY'],
+                [['ESC'], 'CLOSE'],
+            ],
+            W / 2,
+            H - (tall ? 16 : 7),
+            v.touch
+                ? [
+                      [['TAP'], 'A MODE TO PLAY'],
+                      [['✕'], 'CLOSE'],
+                  ]
+                : null,
+            { maxW: W - 20 },
+        );
     }
 
     /** One mode's diamond tile: its stage inside, darkening downward, the mode's emblem and name. */
@@ -1089,12 +1110,18 @@ export class LobbyScreen {
         ctx.strokeText('OK', ok.x + ok.w / 2, ok.y + ok.h / 2 + size * 0.36);
         ctx.fillStyle = '#2a0f04';
         ctx.fillText('OK', ok.x + ok.w / 2, ok.y + ok.h / 2 + size * 0.36);
-        if (!v.touch) {
-            ctx.textAlign = 'left';
-            ctx.font = `6px ${ARCADE}`;
-            ctx.fillStyle = 'rgba(240,230,255,0.85)';
-            ctx.fillText('▲ ▼  WHEEL SCROLLS', -bleed + 12, H - 10);
-        }
+        if (!v.touch)
+            keyHints(
+                ctx,
+                [
+                    [['▲', '▼'], 'SCROLL'],
+                    [['ESC'], 'CLOSE'],
+                ],
+                -bleed + 12,
+                H - 10,
+                null,
+                { align: 'left' },
+            );
     }
 
     /** A small violet gem in a gold diamond on the trophy road (centred on x, y, `r` across), glinting now and then. */

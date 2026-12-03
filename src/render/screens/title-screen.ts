@@ -9,7 +9,7 @@ import { enter } from '@/render/transition';
 import { shine } from './kit';
 import { goldEdge, gloss, sweptWing } from './lobby-screen';
 import { drawPadlock } from './map-screen';
-import { goldGradient, ornateScreen, pointed } from './ornate';
+import { goldGradient, keyHints, ornateScreen, pointed } from './ornate';
 import { frameCrest } from './roster-screen';
 
 /** A title menu entry and its tap target, in view units. */
@@ -420,12 +420,18 @@ export class TitleScreen {
         for (const dir of [-1, 1]) sweptWing(ctx, cx + dir * (half + 6), ctaY - size * 0.3, size * 1.5, dir);
         arcadeText(ctx, text, cx, ctaY, size, ['#fffbe0', '#ffd45c', '#ff9a2e'], 'center');
         ctx.restore();
-        if (!v.touch) {
-            ctx.font = `800 ${tall ? 6.5 : 7.5}px ${SANS}`;
-            ctx.textAlign = 'center';
-            ctx.fillStyle = 'rgba(230,220,255,0.85)';
-            ctx.fillText('UP / DOWN CHOOSE   •   ENTER OR Z PICKS', cx, ctaY + 17, W - 16);
-        }
+        if (!v.touch)
+            keyHints(
+                ctx,
+                [
+                    [['▲', '▼'], 'CHOOSE'],
+                    [['ENTER', 'Z'], 'PICK'],
+                ],
+                cx,
+                ctaY + 16,
+                null,
+                { maxW: W - 16 },
+            );
     }
 }
 
