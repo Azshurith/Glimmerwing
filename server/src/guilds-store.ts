@@ -20,7 +20,6 @@ import { playerLevel } from '@/data/levels';
 import type {
     ChatMessage,
     GuildApplicant,
-    GuildBanner,
     GuildDetail,
     GuildListResponse,
     GuildMeResponse,
@@ -69,8 +68,9 @@ const PER_PAGE = 10;
 /** A date column as ISO text. */
 const iso = (d: Date | string) => new Date(d).toISOString();
 
-/** Today's date (UTC), and this week's first day, as MariaDB writes them. */
+/** Today's date (UTC), as MariaDB writes it. */
 const today = () => new Date().toISOString().slice(0, 10);
+/** This week's first day (UTC), as MariaDB writes it. */
 const thisWeek = () => weekStart().toISOString().slice(0, 10);
 
 /** Guilds, kept in MariaDB. */
@@ -120,7 +120,7 @@ export class GuildsStore {
                 rank: 0,
                 war: wars.get(Number(x.id)) ?? 0,
                 open: !!Number(x.is_open),
-                banner: cleanBanner(fromJson(x.banner) as Partial<GuildBanner>, level),
+                banner: cleanBanner(fromJson(x.banner), level),
                 leader: { id: Number(x.leader_id), name: x.leader_name, avatar: x.leader_avatar },
             };
         });
@@ -137,20 +137,23 @@ export class GuildsStore {
 
     /**
      * A page of the guild list: searched by name or tag, filtered (all, those anyone may join at once, or those
-     * with room) and sorted (by place, by this week's Guild War, or by level).
+     * with room) and sorted (by place, by this week's Guild War, or by level), `per` to a page.
      */
-    async list(q: string, filter: string, sort: string, page: number): Promise<GuildListResponse> {
+    async list(q: string, filter: string, sort: string, page: number, per = PER_PAGE): Promise<GuildListResponse> {
         let list = await this.all();
-        const s = q.trim().toLowerCase().replace(/^\[|\]$/g, '');
+        const s = q
+            .trim()
+            .toLowerCase()
+            .replace(/^\[|\]$/g, '');
         if (s) list = list.filter(g => g.name.toLowerCase().includes(s) || g.tag.toLowerCase() === s);
         if (filter === 'open') list = list.filter(g => g.open);
         else if (filter === 'room') list = list.filter(g => g.members < g.cap);
         if (sort === 'war') list.sort((a, b) => b.war - a.war || a.rank - b.rank);
         else if (sort === 'level') list.sort((a, b) => b.xp - a.xp || a.rank - b.rank);
-        const pages = Math.max(1, Math.ceil(list.length / PER_PAGE)),
+        const pages = Math.max(1, Math.ceil(list.length / per)),
             p = Math.min(Math.max(1, page), pages);
         return {
-            guilds: list.slice((p - 1) * PER_PAGE, p * PER_PAGE).map(GuildsStore.summary),
+            guilds: list.slice((p - 1) * per, p * per).map(g => GuildsStore.summary(g)),
             total: list.length,
             page: p,
             pages,
@@ -277,16 +280,14 @@ export class GuildsStore {
                            WHERE r.guild_id = ? AND r.deleted_at IS NULL ORDER BY r.created_at`,
                           [g.id],
                       )
-                  ).map(
-                      (x): GuildApplicant => ({
-                          id: Number(x.id),
-                          name: x.name,
-                          avatar: x.avatar,
-                          level: playerLevel(Number(x.best ?? 0)),
-                          trophies: Number(x.trophies ?? 0),
-                          at: iso(x.created_at),
-                      }),
-                  );
+                  ).map((x): GuildApplicant => ({
+                      id: Number(x.id),
+                      name: x.name,
+                      avatar: x.avatar,
+                      level: playerLevel(Number(x.best ?? 0)),
+                      trophies: Number(x.trophies ?? 0),
+                      at: iso(x.created_at),
+                  }));
         const [gift] = await this.rows<{ id: number }>(
             'SELECT id FROM guilds_gifts WHERE player_id = ? AND day = ? AND deleted_at IS NULL',
             [pid, today()],
@@ -327,7 +328,7 @@ export class GuildsStore {
         const name = GuildsStore.name(input.name),
             tag = GuildsStore.tag(input.tag),
             motto = cleanText(input.motto, 60);
-        const banner = cleanBanner((input.banner ?? DEFAULT_BANNER) as Partial<GuildBanner>, 1);
+        const banner = cleanBanner(input.banner ?? DEFAULT_BANNER, 1);
         let id: number;
         try {
             const r = (await this.db.query(
@@ -336,8 +337,7 @@ export class GuildsStore {
             )) as { insertId?: number | string };
             id = Number(r.insertId);
         } catch (e) {
-            if ((e as { code?: string }).code === 'ER_DUP_ENTRY')
-                throw new HttpError(409, 'That name or tag is taken');
+            if ((e as { code?: string }).code === 'ER_DUP_ENTRY') throw new HttpError(409, 'That name or tag is taken');
             throw e;
         }
         await this.enrol(id, pid, 'leader');
@@ -408,11 +408,10 @@ export class GuildsStore {
 
     /** Make `pid` the guild's `role` (a new leader is written on the guild too). */
     private async setRole(gid: number, pid: number, role: GuildRole): Promise<void> {
-        await this.rows('UPDATE guilds_members SET role = ? WHERE guild_id = ? AND player_id = ? AND deleted_at IS NULL', [
-            role,
-            gid,
-            pid,
-        ]);
+        await this.rows(
+            'UPDATE guilds_members SET role = ? WHERE guild_id = ? AND player_id = ? AND deleted_at IS NULL',
+            [role, gid, pid],
+        );
         if (role === 'leader') await this.rows('UPDATE guilds SET leader_id = ? WHERE id = ?', [pid, gid]);
     }
 
@@ -459,7 +458,7 @@ export class GuildsStore {
         if (input.banner !== undefined) {
             const g = (await this.all()).find(x => x.id === m.guild);
             set.push('banner = ?');
-            args.push(JSON.stringify(cleanBanner(input.banner as Partial<GuildBanner>, g?.level ?? 1)));
+            args.push(JSON.stringify(cleanBanner(input.banner, g?.level ?? 1)));
         }
         if (input.name !== undefined) {
             set.push('name = ?');
@@ -473,8 +472,7 @@ export class GuildsStore {
         try {
             await this.rows(`UPDATE guilds SET ${set.join(', ')} WHERE id = ?`, [...args, m.guild]);
         } catch (e) {
-            if ((e as { code?: string }).code === 'ER_DUP_ENTRY')
-                throw new HttpError(409, 'That name or tag is taken');
+            if ((e as { code?: string }).code === 'ER_DUP_ENTRY') throw new HttpError(409, 'That name or tag is taken');
             throw e;
         }
     }
@@ -508,7 +506,7 @@ export class GuildsStore {
     async manage(pid: number, who: number, action: string): Promise<void> {
         const m = await this.mine(pid);
         const them = await this.memberOf(who);
-        if (!them || them.guild !== m.guild) throw new HttpError(404, "They're not in your guild");
+        if (them?.guild !== m.guild) throw new HttpError(404, "They're not in your guild");
         if (who === pid) throw new HttpError(400, "That's you!");
         const lead = m.role === 'leader';
         switch (action) {

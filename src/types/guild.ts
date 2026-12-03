@@ -104,3 +104,56 @@ export interface GuildDetail extends GuildSummary {
     notice: string;
     roster: GuildMember[];
 }
+
+/** Which page of the guild screen is showing. */
+export type GuildPage =
+    | 'home'
+    | 'members'
+    | 'ranking'
+    | 'quests'
+    | 'benefits'
+    | 'settings'
+    | 'list'
+    | 'create'
+    | 'asked'
+    | 'view'
+    | 'banner';
+
+/** What the guild screen draws. */
+export interface GuildView {
+    touch: boolean;
+    page: GuildPage;
+    /** The pages down the left (a member's, a guildless player's, or the banner builder's parts). */
+    nav: string[];
+    navAt: number;
+    /** The player's guild in full, or null; the guilds they've asked to join. */
+    mine: MyGuild | null;
+    asked: (GuildSummary & { at: string })[];
+    /** The guild list's page showing, how it's filtered and sorted (in words). */
+    list: GuildListResponse | null;
+    filter: string;
+    sort: string;
+    /** The guild being looked at, and how the player stands with it. */
+    detail: GuildDetail | null;
+    /** The members page's half: the members, or the requests to join. */
+    sub: 'members' | 'requests';
+    /** The first line of a list in view, the id of the part the keyboard is on, and the ⋯ menu. */
+    start: number;
+    focus: string;
+    menu: { line: number; items: string[]; index: number } | null;
+    /** What's in each text box (by its key), the one the page's input lies over, and whether the notice is open. */
+    fields: Record<string, string>;
+    live: string | null;
+    editingNotice: boolean;
+    /** The banner the builder shows, the part it's on, whether anyone may join (the create page and settings). */
+    draft: GuildBanner;
+    section: number;
+    open: boolean;
+    /** The player's stardust, a line of news (and whether it's good), and a line in place of a page (loading…). */
+    stardust: number;
+    note: string;
+    noteGood: boolean;
+    message: string;
+    /** Actions waiting for a second press to be sure (leave, disband…). */
+    confirm: string | null;
+}

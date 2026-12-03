@@ -50,7 +50,7 @@ export function cleanText(v: unknown, max: number, lines = 1): string {
         .map(l =>
             l
                 // eslint-disable-next-line no-control-regex
-                .replace(/[\u0000-\u001f\u007f​-‏ -‮]/g, ' ')
+                .replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e]/g, ' ')
                 .replace(/\s+/g, ' ')
                 .trim(),
         )

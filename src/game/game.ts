@@ -55,6 +55,7 @@ import type {
     Placement,
     FriendStatus,
     FriendsPage,
+    GuildPage,
     LobbyFriend,
     RankingTab,
     RankingView,
@@ -89,6 +90,7 @@ import {
 import { HISTORY_ROWS, profileBoxes } from '@/render/screens/profile-screen';
 import { RANKING_TABS, rankingBoxes } from '@/render/screens/ranking-screen';
 import { FriendsBoard } from './friends-board';
+import { GuildBoard } from './guild-board';
 import { GRAPHS, MATCH_TABS, matchBoxes } from '@/render/screens/match-screen';
 import { fromSide, matchStats } from './match-stats';
 
@@ -101,6 +103,21 @@ const LOBBY_MODES: Omit<LobbyMode, 'off' | 'ribbon'>[] = [
     { action: 'versus', label: '2 PLAYERS', sub: 'Share a keyboard, pads or a tablet', color: '#8ff0a0' },
 ];
 
+/** Every guild page in one row, so a change between them plays a short entrance (see `screenTab`). */
+const GUILD_TAB_PAGES: GuildPage[] = [
+    'home',
+    'members',
+    'ranking',
+    'quests',
+    'benefits',
+    'settings',
+    'list',
+    'create',
+    'asked',
+    'view',
+    'banner',
+];
+
 /** The phases before a match is under way: the title, the menu screens and select. */
 const MENU_PHASES: Phase[] = [
     'title',
@@ -109,6 +126,7 @@ const MENU_PHASES: Phase[] = [
     'maps',
     'profile',
     'ranking',
+    'guild',
     'settings',
     'matchinfo',
     'select',
@@ -357,6 +375,14 @@ export class Game {
     );
     /** When the lobby last fetched the friends (game time; −1 to fetch at once). */
     private lobbyFriendsAt = -1;
+    /** The guild screen. */
+    private guildBoard = new GuildBoard(
+        this.account,
+        s => this.ui(s),
+        () => this.openGuildChat(),
+    );
+    /** Whether the chat panel should open on the Guild tab (the page takes it, then clears it). */
+    chatGuild = false;
     /** The friend the chat panel should open a private conversation with (the page takes it, then clears it). */
     chatDirect: number | null = null;
     /** Records the match being played (VS CPU, 2 Players, Endless) so it can be watched again. */
@@ -641,6 +667,7 @@ export class Game {
     get screenTab(): number {
         if (this.phase === 'profile') return this.profileTab === 'history' ? 1 : 0;
         if (this.phase === 'ranking') return RANKING_TABS.indexOf(this.rankingTab);
+        if (this.phase === 'guild') return GUILD_TAB_PAGES.indexOf(this.guildBoard.page);
         if (this.phase === 'matchinfo')
             return MATCH_TABS.indexOf(this.matchTab) * 10 + (this.matchTab === 'graphs' ? this.matchGraph : 0);
         return -1;
@@ -1077,27 +1104,60 @@ export class Game {
             me,
             players: this.rankingTab === 'global' ? (r?.players ?? 0) : 0,
             message,
-            friends: this.rankingTab === 'friends' ? this.friendsBoard.view(this.friendsInput !== null) : null,
+            friends: this.rankingTab === 'friends' ? this.friendsBoard.view(this.textInput !== null) : null,
         };
     }
 
     /**
-     * Where the page should lay its text input over the Friends board (in view units), what it holds and its hint;
-     * null when there's no text box showing.
+     * The text box the page should lay its input over (in view units): which (its key), what it holds, its hint,
+     * whether it takes many lines, how long it may be, and whether it should take the keyboard when it appears; null
+     * when there's none showing (the Friends board's search or add box, the guild screen's boxes).
      */
-    get friendsInput(): { box: { x: number; y: number; w: number; h: number }; value: string; hint: string } | null {
-        if (this.phase !== 'ranking' || this.rankingTab !== 'friends') return null;
-        return this.friendsBoard.field(this.r.layout, this.r.viewH, this.r.viewX);
+    get textInput(): {
+        key: string;
+        box: { x: number; y: number; w: number; h: number };
+        value: string;
+        hint: string;
+        lines: boolean;
+        max: number;
+        focus: boolean;
+    } | null {
+        if (this.phase === 'ranking' && this.rankingTab === 'friends') {
+            const f = this.friendsBoard.field(this.r.layout, this.r.viewH, this.r.viewX);
+            return f && { ...f, key: `friends:${this.friendsBoard.page}`, lines: false, max: 40, focus: false };
+        }
+        if (this.phase === 'guild') {
+            const f = this.guildBoard.field(this.r.layout, this.r.viewH, this.r.viewX);
+            const max = { search: 24, name: 20, tag: 4, motto: 60, notice: 300 }[f?.key ?? ''] ?? 60;
+            return f && { ...f, key: `guild:${f.key}`, max, focus: f.key === 'notice' };
+        }
+        return null;
     }
 
-    /** What's typed into the Friends board's text input. */
-    setFriendsText(v: string): void {
-        this.friendsBoard.setText(v);
+    /** What's typed into the page's text input. */
+    setText(v: string): void {
+        if (this.phase === 'guild') this.guildBoard.setText(v);
+        else this.friendsBoard.setText(v);
     }
 
-    /** Enter in the Friends board's add box: ask that player to be friends. */
-    submitFriend(): void {
-        if (this.friendsBoard.page === 'add') void this.friendsBoard.submit();
+    /** Enter in the page's text input: the Friends board's add box asks, the guild screen's boxes do their thing. */
+    submitText(): void {
+        if (this.phase === 'guild') this.guildBoard.submitText();
+        else if (this.friendsBoard.page === 'add') void this.friendsBoard.submit();
+    }
+
+    /** Open the guild screen (on a page, Home unless said). */
+    openGuild(page?: GuildPage): void {
+        this.phase = 'guild';
+        this.guildBoard.show(page);
+    }
+
+    /** Open the lobby's chat panel on the Guild tab. */
+    openGuildChat(): void {
+        this.phase = 'modes';
+        this.chatGuild = true;
+        this.chatOpen = true;
+        this.ui('ok');
     }
 
     /** Open the lobby's chat panel on a private conversation with a friend. */
@@ -1149,6 +1209,11 @@ export class Game {
             tab = (tab + 1) % n;
         const onTab = tap ? boxes.tabs.findIndex(b => inBox(tap, b)) : -1;
         if (onTab >= 0) tab = onTab;
+        if (RANKING_TABS[tab] === 'guild') {
+            this.openGuild();
+            this.ui('tick');
+            return;
+        }
         if (RANKING_TABS[tab] !== this.rankingTab) {
             this.rankingTab = RANKING_TABS[tab];
             if (this.rankingTab === 'friends') this.friendsBoard.open();
@@ -1773,8 +1838,8 @@ export class Game {
 
     /** Back to the lobby, with the screen you came from lit on its bar (or the mode picker, from a match). */
     private backToMenu(): void {
-        if (this.phase === 'ranking') {
-            // Ranking opens from the quick buttons, so the lobby's cursor stays where it was.
+        if (this.phase === 'ranking' || this.phase === 'guild') {
+            // Ranking and Guild open from the quick buttons, so the lobby's cursor stays where it was.
             this.phase = 'modes';
             this.ui('tick');
             return;
@@ -1915,6 +1980,7 @@ export class Game {
         if (this.time - this.lobbyFriendsAt > 30 || this.lobbyFriendsAt < 0) {
             this.lobbyFriendsAt = this.time;
             void this.account.refreshFriends();
+            void this.account.refreshGuild();
         }
         if (tap && !this.chatOpen && (lay.friendsTab === null || this.friendsOpen) && inBox(tap, lay.friends)) {
             const button = friendButtons(lay.friends).findIndex(b => inBox(tap, b));
@@ -1990,6 +2056,7 @@ export class Game {
             const id = LOBBY_QUICK[quick].id;
             if (id === 'guide') this.onWantGuide?.();
             else if (id === 'ranking') this.openRanking();
+            else if (id === 'guild') this.openGuild();
             else this.openProfile('history');
             return;
         }
@@ -2537,6 +2604,10 @@ export class Game {
             this.stepRanking(pr);
             return;
         }
+        if (this.phase === 'guild') {
+            if (this.guildBoard.step(pr, this.input, this.r.layout, this.r.viewH, this.r.viewX)) this.backToMenu();
+            return;
+        }
         // Settings is the page's own panel under the heading bar; here only Esc (or ◀ Back) leaves it.
         if (this.phase === 'settings') {
             if (pr.has('Escape')) this.backToMenu();
@@ -3033,6 +3104,11 @@ export class Game {
             case 'ranking':
                 r.ranking(this.rankingView(touch), this.time);
                 break;
+            case 'guild': {
+                const live = this.textInput?.key.replace(/^guild:/, '') ?? null;
+                r.guild(this.guildBoard.view(touch, live), this.time);
+                break;
+            }
             case 'profile':
                 r.profile(
                     {

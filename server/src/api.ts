@@ -324,6 +324,7 @@ export function apiRouter({ store, friends, guilds, verifier, catalog, turns }: 
                 str(req.query.filter),
                 str(req.query.sort),
                 int(req.query.page, 1, 1000, 1),
+                int(req.query.per, 1, 20, 10),
             ),
         );
     });

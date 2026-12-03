@@ -11,6 +11,9 @@ import type {
     FriendAddResponse,
     FriendStatus,
     FriendsResponse,
+    GuildDetail,
+    GuildListResponse,
+    GuildMeResponse,
     Progress,
     RankingResponse,
     ReplayData,
@@ -96,6 +99,9 @@ export class Account {
     /** The player's friends, requests and blocks as last fetched (null until they have been), and if that failed. */
     friends: FriendsResponse | null = null;
     friendsFailed = false;
+    /** The player's guild (and the guilds they've asked to join) as last fetched, and if that failed. */
+    guild: GuildMeResponse | null = null;
+    guildFailed = false;
     /** Told whenever the server's progress arrives (after games waiting here have been counted, say). */
     onProgress: ((p: Progress) => void) | null = null;
 
@@ -400,6 +406,48 @@ export class Account {
     /** Ask someone (by name or friend code) to be friends. */
     addFriend(query: string): Promise<FriendAddResponse> {
         return this.friendCall<FriendAddResponse>('POST', '/friends', { query });
+    }
+
+    /** Fetch the player's guild (kept in `guild`; `guildFailed` if that couldn't be). */
+    async refreshGuild(): Promise<void> {
+        if (!this.base || !this.stored) {
+            this.guildFailed = true;
+            return;
+        }
+        try {
+            this.guild = await apiCall<GuildMeResponse>(this.base, 'GET', '/me/guild', undefined, this.stored.token);
+            this.guildFailed = false;
+        } catch {
+            this.guildFailed = !this.guild;
+        }
+    }
+
+    /**
+     * Do something about guilds: `method` on `path` under /me/guild (make one, join, manage, the gift…), then fetch
+     * the player's guild again. Resolves with the answer; rejects with what went wrong, in words.
+     */
+    async guildCall<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {
+        if (!this.base || !this.stored) throw new Error('Guilds need the game server');
+        try {
+            const r = await apiCall<T>(this.base, method, `/me/guild${path}`, body, this.stored.token);
+            await this.refreshGuild();
+            return r;
+        } catch (e) {
+            throw new Error(e instanceof ApiError ? e.message : "Couldn't reach the game server");
+        }
+    }
+
+    /** A page of `per` guilds of the list: searched, filtered (all, open, room) and sorted (rank, war, level). */
+    async guildList(q: string, filter: string, sort: string, page: number, per = 10): Promise<GuildListResponse> {
+        if (!this.base) throw new Error('Guilds need the game server');
+        const qs = new URLSearchParams({ q, filter, sort, page: String(page), per: String(per) });
+        return apiCall<GuildListResponse>(this.base, 'GET', `/guilds?${qs.toString()}`);
+    }
+
+    /** A guild's public face: it, its notice and its members. */
+    async guildDetail(id: number): Promise<GuildDetail> {
+        if (!this.base) throw new Error('Guilds need the game server');
+        return apiCall<GuildDetail>(this.base, 'GET', `/guilds/${id}`);
     }
 
     /** Tell the server where the player is (the menus, the lobby or a match), so friends see it. */

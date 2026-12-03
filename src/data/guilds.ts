@@ -83,19 +83,20 @@ export const frameLevel = (i: number): number => (i <= 1 ? 1 : i * 2 - 1);
 export const DEFAULT_BANNER: GuildBanner = { shape: 0, emblem: 0, frame: 1, pattern: 0, color: 0 };
 
 /** A banner made safe: every part a whole number in range (a frame the guild hasn't reached stays out). */
-export function cleanBanner(b: Partial<GuildBanner> | null | undefined, level: number): GuildBanner {
+export function cleanBanner(b: unknown, level: number): GuildBanner {
     /** A whole number from `v`, in [0, n), or `d`. */
+    const o = (b && typeof b === 'object' ? b : {}) as Partial<Record<keyof GuildBanner, unknown>>;
     const pick = (v: unknown, n: number, d: number) => {
         const k = Math.round(Number(v));
         return Number.isFinite(k) && k >= 0 && k < n ? k : d;
     };
-    const frame = pick(b?.frame, BANNER_FRAMES.length, 1);
+    const frame = pick(o.frame, BANNER_FRAMES.length, 1);
     return {
-        shape: pick(b?.shape, BANNER_SHAPES.length, 0),
-        emblem: pick(b?.emblem, BANNER_EMBLEMS.length, 0),
+        shape: pick(o.shape, BANNER_SHAPES.length, 0),
+        emblem: pick(o.emblem, BANNER_EMBLEMS.length, 0),
         frame: frameLevel(frame) <= level ? frame : 1,
-        pattern: pick(b?.pattern, BANNER_PATTERNS.length, 0),
-        color: pick(b?.color, BANNER_COLORS.length, 0),
+        pattern: pick(o.pattern, BANNER_PATTERNS.length, 0),
+        color: pick(o.color, BANNER_COLORS.length, 0),
     };
 }
 

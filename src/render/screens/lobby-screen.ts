@@ -43,6 +43,7 @@ export const LOBBY_NAV: { action: TitleAction; label: string; sub: string; color
 export const LOBBY_QUICK = [
     { id: 'history', label: 'HISTORY', color: '#ffb35c' },
     { id: 'ranking', label: 'RANKING', color: '#ffd45c' },
+    { id: 'guild', label: 'GUILD', color: '#8ff0a0' },
     { id: 'guide', label: 'GUIDE', color: '#c9b8ff' },
 ] as const;
 
@@ -787,6 +788,23 @@ export class LobbyScreen {
             ctx.strokeRect(-7, -1, 4.5, 6);
             ctx.strokeRect(-2.2, -5, 4.4, 10);
             ctx.strokeRect(2.6, 1, 4.5, 4);
+        } else if (q.id === 'guild') {
+            // A banner on its pole.
+            ctx.beginPath();
+            ctx.moveTo(-7, -6);
+            ctx.lineTo(7, -6);
+            ctx.stroke();
+            ctx.globalAlpha = 0.35;
+            ctx.beginPath();
+            ctx.moveTo(-5, -6);
+            ctx.lineTo(5, -6);
+            ctx.lineTo(5, 4);
+            ctx.lineTo(0, 7);
+            ctx.lineTo(-5, 4);
+            ctx.closePath();
+            ctx.fill();
+            ctx.globalAlpha = 1;
+            ctx.stroke();
         } else {
             ctx.textAlign = 'center';
             ctx.font = `11px ${ARCADE}`;

@@ -155,7 +155,8 @@
                     [data-phase='maps'],
                     [data-phase='settings'],
                     [data-phase='matchinfo'],
-                    [data-phase='ranking']
+                    [data-phase='ranking'],
+                    [data-phase='guild']
                 )
                 .touch-ui {
                 display: block;
@@ -206,7 +207,8 @@
                     [data-phase='maps'],
                     [data-phase='settings'],
                     [data-phase='matchinfo'],
-                    [data-phase='ranking']
+                    [data-phase='ranking'],
+                    [data-phase='guild']
                 )
                 .tb-menu {
                 top: 1%;
@@ -224,7 +226,8 @@
                     [data-phase='maps'],
                     [data-phase='settings'],
                     [data-phase='matchinfo'],
-                    [data-phase='ranking']
+                    [data-phase='ranking'],
+                    [data-phase='guild']
                 )
                 .tb-menu {
                 /* Bigger than the round corner buttons, so it holds its own beside the screen's heading. */
@@ -265,6 +268,7 @@
                     [data-phase='settings'],
                     [data-phase='matchinfo'],
                     [data-phase='ranking'],
+                    [data-phase='guild'],
                     [data-back-at]
                 )
                 .tb-menu::before {
@@ -285,6 +289,7 @@
                     [data-phase='settings'],
                     [data-phase='matchinfo'],
                     [data-phase='ranking'],
+                    [data-phase='guild'],
                     [data-back-at]
                 )
                 .tb-menu:hover {
@@ -299,7 +304,8 @@
                     [data-phase='maps'],
                     [data-phase='settings'],
                     [data-phase='matchinfo'],
-                    [data-phase='ranking']
+                    [data-phase='ranking'],
+                    [data-phase='guild']
                 )
                 .tb-menu.active::before {
                 background: linear-gradient(180deg, #ffe9a0, #d9a040);
@@ -313,7 +319,8 @@
                     [data-phase='maps'],
                     [data-phase='settings'],
                     [data-phase='matchinfo'],
-                    [data-phase='ranking']
+                    [data-phase='ranking'],
+                    [data-phase='guild']
                 )
                 .tb-menu.active {
                 color: #1b1240;
@@ -1364,6 +1371,7 @@
                     [data-phase='settings'],
                     [data-phase='matchinfo'],
                     [data-phase='ranking'],
+                    [data-phase='guild'],
                     [data-phase='modes'][data-road],
                     [data-back-at]
                 )
@@ -1383,6 +1391,7 @@
                     [data-phase='settings'],
                     [data-phase='matchinfo'],
                     [data-phase='ranking'],
+                    [data-phase='guild'],
                     [data-phase='modes'][data-road],
                     [data-back-at]
                 )
@@ -1525,6 +1534,7 @@
                     [data-phase='settings'],
                     [data-phase='matchinfo'],
                     [data-phase='ranking'],
+                    [data-phase='guild'],
                     [data-phase='title']
                 )
                 .tb-menu {
@@ -1622,7 +1632,7 @@
                 border-radius: 0;
             }
             /* The Friends board's text box: the game draws the box; this is only the text, laid over it. */
-            #friend-input {
+            #screen .game-input {
                 position: absolute;
                 z-index: 4;
                 margin: 0;
@@ -1634,8 +1644,10 @@
                 caret-color: #ffd86b;
                 font-family: 'Nunito', system-ui, sans-serif;
                 font-weight: 700;
+                resize: none;
+                line-height: 1.35;
             }
-            #friend-input::placeholder {
+            #screen .game-input::placeholder {
                 color: rgba(224, 214, 255, 0.55);
             }
         </style>
@@ -1666,13 +1678,7 @@
                             >
                                 <span>Lobby</span>
                             </button>
-                            <button
-                                type="button"
-                                class="chat-tab soon"
-                                role="tab"
-                                data-ch="guild"
-                                aria-selected="false"
-                            >
+                            <button type="button" class="chat-tab" role="tab" data-ch="guild" aria-selected="false">
                                 <span>Guild</span>
                             </button>
                         </div>
