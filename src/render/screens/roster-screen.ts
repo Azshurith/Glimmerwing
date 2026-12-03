@@ -203,12 +203,21 @@ export function paintedDemo(spec: readonly number[]): PaintedDemo {
 
 /**
  * A dark violet glass panel drawn in code, rounded `r`: a soft violet glow behind, a deep gradient fill, an edge that
- * runs from gold at the left to violet at the right, and a faint light along its top.
+ * runs from gold at the left to violet at the right, and a faint light along its top. `k` scales the edge and the
+ * glow for smaller canvases (a phone draws the same panel much smaller than a landscape mockup); 1 elsewhere.
  */
-export function glassPanel(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+export function glassPanel(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    r: number,
+    k = 1,
+): void {
     ctx.save();
     ctx.shadowColor = 'rgba(150,80,255,0.35)';
-    ctx.shadowBlur = 30;
+    ctx.shadowBlur = 30 * k;
     const fill = ctx.createLinearGradient(0, y, 0, y + h);
     fill.addColorStop(0, '#2e1658');
     fill.addColorStop(0.5, '#1a0b36');
@@ -222,7 +231,7 @@ export function glassPanel(ctx: CanvasRenderingContext2D, x: number, y: number, 
     edge.addColorStop(0.35, 'rgba(214,140,255,0.8)');
     edge.addColorStop(1, 'rgba(160,100,240,0.7)');
     ctx.strokeStyle = edge;
-    ctx.lineWidth = 4;
+    ctx.lineWidth = 4 * k;
     roundRect(ctx, x, y, w, h, r);
     ctx.stroke();
     ctx.save();

@@ -5,14 +5,14 @@
 import * as C from '@/core/config';
 import { fairyById } from '@/data/characters';
 import type { Fairy, HighlightKind, Layout, MatchInfoView, MatchStats, MatchTab, SideStats } from '@/types';
-import { arcadeText, slanted, sparkle } from '@/render/draw';
+import { arcadeText, sparkle } from '@/render/draw';
 import { clock } from '@/render/hud';
 import { ARCADE, FONT, SANS } from '@/render/theme';
 import { roundRect } from './emblems';
 import { tallMenuFit } from './menu-fit';
 import { drawKit } from './kit';
 import { PieceAtlas, shine } from './kit';
-import { kitButton, kitHintBar, kitPanel, kitPill, kitReady, kitTab, mockBox, mockFit } from './kit-ui';
+import { kitHintBar, kitReady, mockBox } from './kit-ui';
 import type { MockFit } from './kit-ui';
 import kitUrl from '@/../assets/ui/match-kit.png';
 import goldUrl from '@/../assets/ui/match-kit-gold.png';
@@ -128,42 +128,6 @@ const MOCK = {
 const MID = 1790;
 
 /**
- * The phone's (tall layout's) match details, in the same 2x pixels and at the same size as the landscape ones,
- * stacked for an upright screen: the heading beside the page's Back button, the three tabs, then Overview (the result
- * on its banner, both fairies with the score between, the numbers two by two, the buttons one over the other), the
- * Scoreboard (a row per number with both sides' values, then the rounds) or a graph, and the hint bar at the foot.
- */
-const TALL = {
-    area: [0, 0, 1820, 2300],
-    mid: 910,
-    title: [360, 10, 1100, 168],
-    tabs: [
-        [40, 220, 570, 120],
-        [625, 220, 570, 120],
-        [1210, 220, 570, 120],
-    ],
-    graphs: [
-        [40, 380, 860, 100],
-        [920, 380, 860, 100],
-        [40, 495, 860, 100],
-        [920, 495, 860, 100],
-    ],
-    watch: [100, 1840, 1620, 157],
-    copy: [100, 2030, 1620, 157],
-    hint: [160, 2400, 1500, 120],
-    chart: [40, 640, 1740, 1660],
-} as const;
-
-/**
- * How the phone's match details sit in a tall view `h` high: filling its width, centred down it (the hint bar is
- * pinned to the screen's foot on its own).
- */
-function tallMatchFit(h: number): MockFit {
-    const [x0, y0, x1, y1] = TALL.area;
-    return mockFit(C.TALL_W, h, 0, x0, y0, x1, y1, 4);
-}
-
-/**
  * Where landscape match details sit in a view widened by `bleed`: one fit at the scale that fits the mockups' height,
  * their middle on the view's, and the view's left and right edges (`L`, `R`) in their pixels, so the screen can reach
  * them.
@@ -248,11 +212,6 @@ function designLayout(layout: Layout, dy: number): { tabs: Box[]; graphs: Box[];
 
 /** The tabs, graph tabs and buttons in view units (their tap targets), for a view `h` tall. */
 export function matchBoxes(layout: Layout, h: number = C.TALL_H, bleed = 0): ReturnType<typeof designLayout> {
-    if (layout === 'tall' && painted()) {
-        const f = tallMatchFit(h);
-        const box = (b: readonly number[]) => mockBox(f, b[0], b[1], b[2], b[3]);
-        return { tabs: TALL.tabs.map(box), graphs: TALL.graphs.map(box), watch: box(TALL.watch), copy: box(TALL.copy) };
-    }
     if (layout !== 'tall' && painted()) {
         const { f, L, R } = matchFits(bleed);
         const room = overviewRoom(L, R);
@@ -297,10 +256,6 @@ export class MatchScreen {
             this.drawPainted(v, t, bleed);
             return;
         }
-        if (tall && painted()) {
-            this.drawTall(v, t, h);
-            return;
-        }
         ctx.save();
         let W: number = C.VIEW_W,
             H: number = C.VIEW_H,
@@ -319,7 +274,7 @@ export class MatchScreen {
         const lay = designLayout(layout, 0);
         ctx.translate(0, dy);
         lay.tabs.forEach((b, i) =>
-            enter(ctx, 'buttons', () => this.tab(b, TAB_LABELS[MATCH_TABS[i]], MATCH_TABS[i] === v.tab, v.color, t), {
+            enter(ctx, 'buttons', () => this.tab(b, TAB_LABELS[MATCH_TABS[i]], MATCH_TABS[i] === v.tab, t), {
                 box: b,
                 i,
             }),
@@ -330,12 +285,16 @@ export class MatchScreen {
         else if (v.tab === 'scoreboard') enter(ctx, 'panels', () => this.scoreboard(v, stats, t, tall, W, bleed));
         else {
             lay.graphs.forEach((b, i) =>
-                enter(ctx, 'buttons', () => this.tab(b, GRAPHS[i], i === v.graph, '#c9b8ff', t, 6), {
+                enter(ctx, 'buttons', () => this.tab(b, GRAPHS[i], i === v.graph, t, 6), {
                     box: b,
                     i: i + 3,
                 }),
             );
-            enter(ctx, 'panels', () => this.graph(v, stats, tall, W, bleed));
+            // Tall: the chart fills the room between its tabs and the hint bar instead of floating high
+            // with dead space under it (it keeps room below for its axis labels, key, the version note and
+            // the hint bar, accounting for the screen's centring shift).
+            const plot = tall ? { x: 30, y: 112, w: W - 42, h: H - dy - 190 } : undefined;
+            enter(ctx, 'panels', () => this.graph(v, stats, tall, W, bleed, plot));
         }
         ctx.translate(0, -dy);
 
@@ -415,244 +374,6 @@ export class MatchScreen {
             enter(ctx, 'panels', () => this.graph(v, stats, false, W, bleed, mockBox(f, L + 160, py, R - L - 300, ph)));
         }
         ctx.restore();
-    }
-
-    /**
-     * The phone's match details, built from the landscape ones' pieces: the painted heading pinned beside the Back
-     * button, the slanted tabs, then Overview, the Scoreboard or a graph laid out for an upright screen.
-     */
-    private drawTall(v: MatchInfoView, t: number, h: number): void {
-        const ctx = this.ctx,
-            W = C.TALL_W,
-            f = tallMatchFit(h),
-            M = TALL.mid;
-        ctx.save();
-        enter(ctx, 'bg', () => ornateScreen(ctx, t, W, h, 0, '', true));
-        ctx.save();
-        ctx.translate(f.x, f.y);
-        ctx.scale(f.s, f.s);
-        enter(ctx, 'bar', () => {
-            ctx.save();
-            ctx.translate(0, (2 - f.y) / f.s);
-            this.piece('title', TALL.title, 0);
-            ctx.restore();
-        });
-        TALL.tabs.forEach((b, i) =>
-            enter(ctx, 'buttons', () => this.paintedTab(b, TAB_LABELS[MATCH_TABS[i]], MATCH_TABS[i] === v.tab, 54), {
-                i,
-            }),
-        );
-        const stats = v.stats;
-        if (v.tab === 'overview') enter(ctx, 'panels', () => this.tallOverview(v, t));
-        else if (!stats) {
-            ctx.textAlign = 'center';
-            ctx.font = `italic 600 56px ${FONT}`;
-            ctx.fillStyle = 'rgba(214,204,250,0.9)';
-            v.statsNote.split('\n').forEach((l, i) => ctx.fillText(l, M, 820 + i * 76, 1600));
-        } else if (v.tab === 'scoreboard') enter(ctx, 'panels', () => this.tallBoard(v, stats, t));
-        else {
-            TALL.graphs.forEach((b, i) =>
-                enter(ctx, 'buttons', () => this.paintedTab(b, GRAPHS[i], i === v.graph, 46, true), { i: i + 3 }),
-            );
-            enter(ctx, 'panels', () => {
-                const [x, y, w, hh] = TALL.chart;
-                ctx.fillStyle = 'rgba(16,8,40,0.88)';
-                roundRect(ctx, x, y, w, hh, 60);
-                ctx.fill();
-                goldRoundFrame(ctx, x, y, w, hh, 60, 16);
-            });
-        }
-        const [hx, , hw, hh] = TALL.hint,
-            // Pinned to the screen's foot, however tall it is.
-            hy = (h - 4 - f.y) / f.s - hh;
-        enter(ctx, 'hint', () => {
-            hintBar(ctx, hx, hy + 10, hw, hh - 20);
-            ctx.textAlign = 'center';
-            ctx.font = `800 44px ${SANS}`;
-            ctx.fillStyle = '#ffffff';
-            const keys = v.tab === 'graphs' ? '◀ ▶ TABS  ·  ▲ ▼ GRAPHS  ·  ESC BACK' : '◀ ▶ TABS  ·  ESC BACK';
-            ctx.fillText(v.touch ? '◀ BACK TO THE HISTORY' : keys, M, hy + hh * 0.62, hw - 150);
-        });
-        ctx.restore();
-        // The chart in view units inside its frame, so its lines and lettering stay crisp.
-        if (v.tab === 'graphs' && stats) {
-            const [x, y, w, hh] = TALL.chart;
-            enter(ctx, 'panels', () =>
-                this.graph(v, stats, true, W, 0, mockBox(f, x + 120, y + 90, w - 190, hh - 330)),
-            );
-        }
-        ctx.restore();
-    }
-
-    /** The phone's Overview: the mode's tag, the result's banner, both fairies with the score between, tiles, buttons. */
-    private tallOverview(v: MatchInfoView, t: number): void {
-        const ctx = this.ctx,
-            M = TALL.mid;
-        const tw = 480,
-            ty = 380,
-            th = 78;
-        slantPlate(ctx, M - tw / 2, ty, tw, th, 'gold', t, 2);
-        ctx.textAlign = 'center';
-        ctx.font = `800 44px ${SANS}`;
-        ctx.fillStyle = '#2e1004';
-        ctx.fillText(v.tag, M, ty + th * 0.68, tw - 60);
-        const bw = 1560,
-            by = 480,
-            bh = 224;
-        banner(ctx, M - bw / 2, by, bw, bh, t);
-        const blue: [string, string, string] = ['#ffffff', '#c9d8ff', '#7d8cff'];
-        arcadeText(ctx, v.banner, M, by + 132, 110, v.won ? this.gold : blue, 'center', bw - 380);
-        ctx.font = `italic 600 46px ${FONT}`;
-        ctx.fillStyle = '#ffffff';
-        ctx.fillText(v.when, M, by + 196, bw - 300);
-        // The fairies, the player's left and the rival's right (or the score there in Endless).
-        const fy = fairyById(v.fairy),
-            rival = v.rival ? fairyById(v.rival) : null;
-        const sides: [Fairy, number][] = [[fy, 0]];
-        if (rival) sides.push([rival, 1]);
-        const fy0 = 760,
-            r = 160;
-        sides.forEach(([fairy, side]) => {
-            const cx = side ? 1450 : 370,
-                cy = fy0 + 90 + r;
-            drawMedal(ctx, fairy, cx, cy, r, t);
-            medalRing(ctx, cx, cy, r);
-            ringShine(ctx, cx, cy, r, t, side + 3.4);
-            plate(ctx, cx - 110, fy0, 220, 70, false);
-            plate(ctx, cx - 210, cy + r + 30, 420, 96, false);
-            ctx.textAlign = 'center';
-            ctx.font = `800 44px ${SANS}`;
-            ctx.fillStyle = '#ffffff';
-            ctx.fillText(v.labels[side], cx, fy0 + 50, 180);
-            ctx.font = `700 60px ${FONT}`;
-            ctx.fillText(fairy.name, cx, cy + r + 98, 380);
-        });
-        const sx = rival ? M : 1450,
-            sy = fy0 + 300;
-        arcadeText(ctx, v.score, sx, sy, rival ? 170 : 140, this.gold, 'center');
-        plate(ctx, sx - 160, sy + 40, 320, 96, true);
-        ctx.font = `800 42px ${SANS}`;
-        ctx.fillStyle = '#ffffff';
-        ctx.fillText(v.scoreLabel, sx, sy + 104, 280);
-        // The numbers, two by two.
-        const gap = 22,
-            w = (1740 - gap) / 2,
-            th2 = 190,
-            y0 = 1330;
-        v.tiles.forEach(([label, value], i) => {
-            const x = 40 + (i % 2) * (w + gap),
-                y = y0 + Math.floor(i / 2) * (th2 + gap);
-            glassPanel(ctx, x, y, w, th2, 30);
-            ctx.strokeStyle = goldGradient(ctx, y, y + th2);
-            ctx.lineWidth = 6;
-            roundRect(ctx, x, y, w, th2, 30);
-            ctx.stroke();
-            shine(ctx, () => roundRect(ctx, x, y, w, th2, 30), x, y, w, th2, t, 3 + i * 0.4);
-            ctx.textAlign = 'left';
-            ctx.font = `800 44px ${SANS}`;
-            ctx.fillStyle = '#ffffff';
-            ctx.fillText(label, x + 40, y + 74, w - 70);
-            arcadeText(ctx, value, x + 40, y + 160, 76, this.gold, 'left', w - 70);
-        });
-        // Watch the replay, copy its link: dimmed when there's nothing to do.
-        const [wx, wy, ww, wh] = TALL.watch,
-            [cx2, cy2, cw2, ch2] = TALL.copy;
-        ctx.save();
-        if (!v.hasReplay) ctx.globalAlpha = 0.45;
-        slantPlate(ctx, wx, wy, ww, wh, 'gold', t, v.hasReplay ? 0.2 : undefined);
-        ctx.textAlign = 'center';
-        ctx.font = `900 70px ${SANS}`;
-        ctx.fillStyle = '#2e1004';
-        ctx.fillText('▶  WATCH REPLAY', wx + ww / 2, wy + wh / 2 + 25, ww - 120);
-        ctx.restore();
-        ctx.save();
-        if (!v.link) ctx.globalAlpha = 0.45;
-        slantPlate(ctx, cx2, cy2, cw2, ch2, 'lilac', t, v.link ? 1.2 : undefined);
-        ctx.textAlign = 'center';
-        ctx.font = `900 70px ${SANS}`;
-        ctx.fillStyle = '#1e0c3c';
-        ctx.fillText('COPY LINK', cx2 + cw2 / 2, cy2 + ch2 / 2 + 25, cw2 - 120);
-        ctx.restore();
-        const noteY = cy2 + ch2 + 70;
-        ctx.textAlign = 'center';
-        if (v.note) arcadeText(ctx, v.note, M, noteY, 44, this.gold, 'center');
-        else if (!v.hasReplay) {
-            ctx.font = `italic 600 44px ${FONT}`;
-            ctx.fillStyle = 'rgba(214,204,250,0.85)';
-            ctx.fillText('No replay was saved for this game', M, noteY);
-        }
-    }
-
-    /**
-     * The phone's Scoreboard: both fairies at the head of two columns (the winner's crowned in gold), a glass row per
-     * number with each side's value (the better one lit), then the rounds one under another.
-     */
-    private tallBoard(v: MatchInfoView, s: MatchStats, t: number): void {
-        const ctx = this.ctx,
-            M = TALL.mid;
-        const solo = !v.rival;
-        const cols = [1160, 1580];
-        // The head: each side's medal and name over its column.
-        glassPanel(ctx, 40, 380, 1740, 230, 60);
-        [0, 1].forEach(side => {
-            if (solo && side) return;
-            const won = !solo && s.sides[side].roundsWon > s.sides[1 - side].roundsWon;
-            const cx = cols[side];
-            drawMedal(ctx, fairyById(s.fairies[side]), cx, 470, 64, t);
-            medalRing(ctx, cx, 470, 64);
-            ctx.textAlign = 'center';
-            ctx.font = `800 40px ${SANS}`;
-            ctx.fillStyle = won ? '#ffe27a' : SIDE_COLOURS[side];
-            ctx.fillText(won ? `${v.labels[side]} ★` : v.labels[side], cx, 584, 380);
-        });
-        ctx.textAlign = 'left';
-        arcadeText(ctx, 'SCOREBOARD', 100, 520, 64, this.gold, 'left', 800);
-        // A row per number: rounds won first, then the columns.
-        const rows: [string, number, number, boolean][] = [
-            ['ROUNDS WON', s.sides[0].roundsWon, s.sides[1].roundsWon, false],
-            ...COLUMNS.map(
-                c => [c.long, c.get(s.sides[0]), c.get(s.sides[1]), !!c.low] as [string, number, number, boolean],
-            ),
-        ];
-        const y0 = 640,
-            rh = 84,
-            pitch = 92;
-        rows.forEach(([label, a, b, low], i) => {
-            const y = y0 + i * pitch;
-            glassPanel(ctx, 40, y, 1740, rh, rh / 2);
-            ctx.textAlign = 'left';
-            ctx.font = `800 40px ${SANS}`;
-            ctx.fillStyle = '#ffffff';
-            ctx.fillText(label, 90, y + rh / 2 + 14, 860);
-            const best = solo || a === b ? -1 : a > b !== low ? 0 : 1;
-            [a, b].forEach((val, side) => {
-                if (solo && side) return;
-                const lit = best === side;
-                ctx.textAlign = 'center';
-                ctx.font = `800 ${lit ? 54 : 48}px ${SANS}`;
-                ctx.fillStyle = lit ? '#ffe27a' : '#ffffff';
-                ctx.fillText(i === 0 && solo ? '—' : String(val), cols[side], y + rh / 2 + 18, 300);
-            });
-        });
-        // The rounds, one under another.
-        const ry = y0 + rows.length * pitch + 30;
-        arcadeText(ctx, 'ROUNDS', M, ry + 60, 70, this.gold, 'center');
-        s.rounds.forEach((r, i) => {
-            const y = ry + 100 + i * 150,
-                who = r.winner === -1 ? null : r.winner,
-                gold = who === 0;
-            glassPanel(ctx, 40, y, 1740, 130, 50);
-            ctx.strokeStyle = gold ? goldGradient(ctx, y, y + 130) : 'rgba(120,200,255,0.75)';
-            ctx.lineWidth = gold ? 8 : 5;
-            roundRect(ctx, 40, y, 1740, 130, 50);
-            ctx.stroke();
-            ctx.textAlign = 'left';
-            ctx.font = `800 42px ${SANS}`;
-            ctx.fillStyle = '#ffffff';
-            ctx.fillText(solo ? 'RUN' : `ROUND ${i + 1}  •  ${clock(r.seconds)}`, 100, y + 80, 700);
-            const line = solo ? `SURVIVED ${clock(r.seconds)}` : who === null ? 'NO WINNER' : `${v.labels[who]} WON`;
-            arcadeText(ctx, line, 1720, y + 86, 54, gold ? this.gold : ['#ffffff', '#bff4ff', '#5ad8ff'], 'right', 800);
-        });
     }
 
     /** Draws painted piece `name` filling box `b` (in the mockup's units), glinting if `phase` is given. */
@@ -926,24 +647,15 @@ export class MatchScreen {
         }
     }
 
-    /** A tab: lit in `colour` when it's the one showing. */
-    private tab(b: Box, text: string, on: boolean, colour: string, t: number, size = 7): void {
+    /** A tab: the same slanted plate landscape uses, gold for the screen's tabs and lilac for the graphs'. */
+    private tab(b: Box, text: string, on: boolean, t: number, size = 7): void {
         const ctx = this.ctx;
-        // From the kit: gold for the screen's tabs, lilac for the graphs'.
-        if (kitReady()) {
-            kitTab(ctx, b, text, on, t, undefined, size < 7 ? 'lilac' : 'gold');
-            return;
-        }
-        ctx.fillStyle = on ? colour : 'rgba(20,12,48,0.85)';
-        slanted(b.x, b.y, b.w, b.h, 4)(ctx);
-        ctx.fill();
-        ctx.strokeStyle = on ? '#ffffff' : 'rgba(201,162,74,0.6)';
-        ctx.lineWidth = 1;
-        ctx.stroke();
+        const graph = size < 7;
+        slantPlate(ctx, b.x, b.y, b.w, b.h, on ? (graph ? 'lilac' : 'gold') : 'violet', t, undefined, b.h / 140);
         ctx.textAlign = 'center';
-        ctx.font = `${size}px ${ARCADE}`;
-        ctx.fillStyle = on ? '#140a26' : '#cbbcf5';
-        ctx.fillText(text, b.x + b.w / 2, b.y + b.h / 2 + size / 2, b.w - 10);
+        ctx.font = `800 ${Math.max(6, b.h * 0.42)}px ${SANS}`;
+        ctx.fillStyle = on ? (graph ? '#1e0c3c' : '#2e1004') : '#ffffff';
+        ctx.fillText(text, b.x + b.w / 2, b.y + b.h / 2 + b.h * 0.15, b.w - 10);
     }
 
     /** In place of the Scoreboard or Graphs: why they aren't there yet (loading, or no replay to work them out). */
@@ -969,20 +681,45 @@ export class MatchScreen {
         const blue: [string, string, string] = ['#ffffff', '#c9d8ff', '#7d8cff'];
         const tagW = 84,
             tagY = tall ? 70 : 52;
-        if (kitReady()) kitPill(ctx, { x: mid - tagW / 2, y: tagY - 1, w: tagW, h: 15 }, 'gold');
-        else {
-            ctx.fillStyle = v.color;
-            slanted(mid - tagW / 2, tagY, tagW, 13, 3)(ctx);
-            ctx.fill();
-        }
+        slantPlate(ctx, mid - tagW / 2, tagY - 1, tagW, 15, 'gold', t, undefined, 15 / 140);
         ctx.textAlign = 'center';
-        ctx.font = `6.5px ${ARCADE}`;
-        ctx.fillStyle = '#140a26';
+        ctx.font = `800 7px ${SANS}`;
+        ctx.fillStyle = '#2e1004';
         ctx.fillText(v.tag, mid, tagY + 9.5, tagW - 8);
-        arcadeText(ctx, v.banner, mid, tagY + (tall ? 40 : 34), 22, v.won ? gold : blue, 'center');
-        ctx.font = `italic 600 9px ${FONT}`;
-        ctx.fillStyle = 'rgba(203,188,245,0.85)';
-        ctx.fillText(v.when, mid, tagY + (tall ? 54 : 47));
+        if (tall) {
+            // The result on a pointed ribbon, echoing landscape's banner (its wings need a wide screen).
+            // It starts clear below the mode tag instead of touching it.
+            const bw = Math.min(W - 20, 300),
+                bx = mid - bw / 2,
+                by = tagY + 22,
+                bh = 38;
+            const shape = () => pointed(ctx, bx + 6, by, bw - 12, bh, 10);
+            const fill = ctx.createLinearGradient(0, by, 0, by + bh);
+            fill.addColorStop(0, '#5a2a9a');
+            fill.addColorStop(0.5, '#2a1050');
+            fill.addColorStop(1, '#3a1868');
+            ctx.fillStyle = fill;
+            shape();
+            ctx.fill();
+            ctx.lineJoin = 'round';
+            ctx.strokeStyle = '#1a0a10';
+            ctx.lineWidth = 2.5;
+            shape();
+            ctx.stroke();
+            ctx.strokeStyle = goldGradient(ctx, by, by + bh);
+            ctx.lineWidth = 1.2;
+            shape();
+            ctx.stroke();
+            arcadeText(ctx, v.banner, mid, by + 26, 20, v.won ? gold : blue, 'center');
+            ctx.font = `italic 600 9px ${FONT}`;
+            ctx.fillStyle = 'rgba(203,188,245,0.85)';
+            ctx.fillText(v.when, mid, by + bh + 10);
+        } else {
+            arcadeText(ctx, v.banner, mid, tagY + 34, 22, v.won ? gold : blue, 'center');
+            ctx.font = `italic 600 9px ${FONT}`;
+            ctx.fillStyle = 'rgba(203,188,245,0.85)';
+            ctx.fillText(v.when, mid, tagY + 47);
+        }
 
         // The two fairies, the score between them (an Endless run: the one fairy beside her time).
         const fy = fairyById(v.fairy),
@@ -1003,22 +740,22 @@ export class MatchScreen {
             this.label(v.scoreLabel, scoreX, my + 24);
         }
 
-        // The numbers, as tiles.
+        // The numbers, as glass tiles like landscape's, with the value in gold under its name.
         const cols = tall ? 2 : Math.min(5, v.tiles.length);
         const tw = tall ? 106 : 88,
             th = 34,
-            gap = 8,
+            gap = 7,
             rowsW = cols * tw + (cols - 1) * gap,
             y0 = tall ? 292 : 198;
         v.tiles.forEach(([label, value], i) => {
             const x = mid - rowsW / 2 + (i % cols) * (tw + gap),
                 y = y0 + Math.floor(i / cols) * (th + 6);
-            this.panel(x, y, tw, th);
+            glassPanel(ctx, x, y, tw, th, 8, 0.3);
             ctx.textAlign = 'left';
-            ctx.font = `6px ${ARCADE}`;
-            ctx.fillStyle = '#cbbcf5';
-            ctx.fillText(label, x + 7, y + 11, tw - 12);
-            arcadeText(ctx, value, x + 7, y + 28, 11, gold, 'left', tw - 12);
+            ctx.font = `800 6px ${SANS}`;
+            ctx.fillStyle = '#ffffff';
+            ctx.fillText(label, x + 9, y + 11, tw - 16);
+            arcadeText(ctx, value, x + 9, y + 28, 11, gold, 'left', tw - 16);
         });
 
         // Watch the replay, copy its link.
@@ -1053,9 +790,15 @@ export class MatchScreen {
                 nameW = 132,
                 cw = (x1 - x0 - nameW - 28) / COLUMNS.length;
             const hy = 62;
-            // The column heads on a capsule, as on a scoreboard.
-            if (kitReady())
-                kitPill(ctx, { x: x0 + nameW - 4, y: hy - 9.5, w: x1 - (x0 + nameW - 4), h: 14 }, 'capsule');
+            // The column heads on a pointed capsule, as on a scoreboard.
+            const head = () => pointed(ctx, x0 + nameW - 4, hy - 9.5, x1 - (x0 + nameW - 4), 14, 7);
+            ctx.fillStyle = 'rgba(30,12,64,0.92)';
+            head();
+            ctx.fill();
+            ctx.strokeStyle = goldGradient(ctx, hy - 9.5, hy + 4.5);
+            ctx.lineWidth = 1.5;
+            head();
+            ctx.stroke();
             ctx.font = `5.5px ${ARCADE}`;
             ctx.fillStyle = '#e8e0ff';
             ctx.textAlign = 'center';
@@ -1083,11 +826,12 @@ export class MatchScreen {
             const cx = [W - 92, W - 36];
             [0, 1].forEach(side => {
                 drawMedal(ctx, fairyById(s.fairies[side]), cx[side], 84, 13, t);
+                medalRing(ctx, cx[side], 84, 13, 0.15);
                 ctx.textAlign = 'center';
                 ctx.font = `6px ${ARCADE}`;
                 ctx.fillStyle = SIDE_COLOURS[side];
                 ctx.fillText(v.labels[side], cx[side], 106, 52);
-                if (!solo) arcadeText(ctx, String(s.sides[side].roundsWon), cx[side], 122, 10, this.gold, 'center');
+                if (!solo) arcadeText(ctx, String(s.sides[side].roundsWon), cx[side], 122, 12, this.gold, 'center');
             });
             ctx.textAlign = 'left';
             ctx.font = `6px ${ARCADE}`;
@@ -1095,8 +839,7 @@ export class MatchScreen {
             if (!solo) ctx.fillText('ROUNDS WON', 12, 121);
             COLUMNS.forEach((c, i) => {
                 const y = 132 + i * 19;
-                ctx.fillStyle = i % 2 ? 'rgba(20,12,48,0.55)' : 'rgba(40,26,88,0.55)';
-                ctx.fillRect(8, y, W - 16, 17);
+                glassPanel(ctx, 8, y, W - 16, 17, 8, 0.3);
                 ctx.textAlign = 'left';
                 ctx.font = `6px ${ARCADE}`;
                 ctx.fillStyle = '#cbbcf5';
@@ -1179,12 +922,10 @@ export class MatchScreen {
     /** The WINNER ribbon on the winning side's row. */
     private ribbon(xr: number, y: number): void {
         const ctx = this.ctx;
-        ctx.fillStyle = '#ffe27a';
-        slanted(xr - 40, y, 40, 9, 2)(ctx);
-        ctx.fill();
+        plate(ctx, xr - 40, y, 40, 9, true, 0.15);
         ctx.textAlign = 'center';
         ctx.font = `5px ${ARCADE}`;
-        ctx.fillStyle = '#140a26';
+        ctx.fillStyle = '#ffe27a';
         ctx.fillText('WINNER', xr - 20, y + 7);
     }
 
@@ -1269,12 +1010,16 @@ export class MatchScreen {
             });
             key.push([SIDE_COLOURS[0], v.labels[0]], [SIDE_COLOURS[1], v.labels[1]]);
         }
-        this.key(key, plot ? p.x + p.w / 2 : W / 2, p.y + p.h + (plot ? 32 : 22), graph === 'ADVANTAGE');
+        // The painted mockup reserves room above its chart for the note; the shared paths draw it below
+        // the key instead, where it can't touch the tab row.
+        const mockup = plot !== undefined && !tall;
+        this.key(key, plot ? p.x + p.w / 2 : W / 2, p.y + p.h + (mockup ? 32 : 22), graph === 'ADVANTAGE');
         if (!s.exact) {
             ctx.textAlign = 'right';
             ctx.font = `italic 600 8px ${FONT}`;
             ctx.fillStyle = 'rgba(255,226,122,0.85)';
-            ctx.fillText('Recorded on another version: may be a little off', p.x + p.w, p.y - (plot ? 15 : 4));
+            if (mockup) ctx.fillText('Recorded on another version: may be a little off', p.x + p.w, p.y - 15);
+            else ctx.fillText('Recorded on another version: may be a little off', W - 8, p.y + p.h + 48);
         }
     }
 
@@ -1374,23 +1119,25 @@ export class MatchScreen {
     /** A dark panel with a gold edge (or `edge`). */
     private panel(x: number, y: number, w: number, h: number, edge?: string): void {
         const ctx = this.ctx;
-        if (kitReady()) {
-            kitPanel(ctx, { x, y, w, h }, this.t, (x + y) * 0.01, !!edge);
-            return;
+        glassPanel(ctx, x, y, w, h, Math.min(12, h / 2), 0.3);
+        if (edge) {
+            ctx.strokeStyle = edge;
+            ctx.lineWidth = 1;
+            roundRect(ctx, x + 1, y + 1, w - 2, h - 2, Math.max(0, Math.min(12, h / 2) - 1));
+            ctx.stroke();
         }
-        ctx.fillStyle = 'rgba(20,12,48,0.85)';
-        ctx.fillRect(x, y, w, h);
-        ctx.strokeStyle = edge ?? 'rgba(201,162,74,0.6)';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
     }
 
-    /** A fairy's medal with her name under it, and a small YOU or RIVAL over it. */
+    /** A fairy's medal in its gold ring with her name under it, and a small YOU or RIVAL plate over it. */
     private fairy(fy: Fairy, x: number, y: number, r: number, t: number, who: string): void {
         const ctx = this.ctx;
         drawMedal(ctx, fy, x, y, r, t);
-        this.label(who, x, y - r - 6);
+        medalRing(ctx, x, y, r, r / 150);
+        plate(ctx, x - 27, y - r - 21, 54, 13, false, 0.2);
         ctx.textAlign = 'center';
+        ctx.font = `6px ${ARCADE}`;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(who, x, y - r - 12.5, 50);
         ctx.font = `600 11px ${FONT}`;
         ctx.fillStyle = '#fff7c2';
         ctx.fillText(fy.name, x, y + r + 15);
@@ -1405,36 +1152,26 @@ export class MatchScreen {
         ctx.fillText(text, x, y);
     }
 
-    /** A button: lit in its colour, or dim when there's nothing to do. */
+    /** A button: the same slanted plate landscape uses, gold or lilac, dimmed when there's nothing to do. */
     private button(b: Box, text: string, on: boolean, color: string, t: number): void {
         const ctx = this.ctx;
-        if (kitReady()) {
-            kitButton(ctx, b, text, color === '#c9b8ff' ? 'violet' : 'gold', on, t);
-            return;
-        }
+        const kind = color === '#c9b8ff' ? 'lilac' : 'gold';
         ctx.save();
-        if (on) {
-            ctx.shadowColor = color;
-            ctx.shadowBlur = 8 + 3 * Math.sin(t * 5);
-        }
-        ctx.fillStyle = on ? color : 'rgba(40,30,70,0.85)';
-        slanted(b.x, b.y, b.w, b.h, 5)(ctx);
-        ctx.fill();
+        if (!on) ctx.globalAlpha = 0.45;
+        slantPlate(ctx, b.x, b.y, b.w, b.h, kind, t, on ? 0.2 : undefined, b.h / 140);
         ctx.restore();
-        ctx.strokeStyle = on ? '#ffffff' : 'rgba(120,100,160,0.7)';
-        ctx.lineWidth = 1;
-        slanted(b.x, b.y, b.w, b.h, 5)(ctx);
-        ctx.stroke();
         ctx.textAlign = 'center';
-        ctx.font = `8px ${ARCADE}`;
-        ctx.fillStyle = on ? '#140a26' : 'rgba(203,188,245,0.5)';
-        ctx.fillText(text, b.x + b.w / 2, b.y + b.h / 2 + 4, b.w - 10);
+        ctx.font = `900 ${Math.max(7, b.h * 0.38)}px ${SANS}`;
+        ctx.fillStyle = on ? (kind === 'lilac' ? '#1e0c3c' : '#2e1004') : 'rgba(255,255,255,0.75)';
+        ctx.fillText(text, b.x + b.w / 2, b.y + b.h / 2 + b.h * 0.14, b.w - 10);
     }
 }
 
 /**
  * A slanted plate drawn in code over (x, y, w, h): a dark outline, a gold rim and a glossy gold, lilac or violet fill,
- * with a band of light sweeping across it now and then when given a `phase`.
+ * with a band of light sweeping across it now and then when given a `phase`. `scale` shrinks the outline, the glow
+ * and the inner fill's inset for small canvases (a phone draws the same plate much smaller than a landscape mockup);
+ * 1 elsewhere.
  */
 function slantPlate(
     ctx: CanvasRenderingContext2D,
@@ -1445,6 +1182,7 @@ function slantPlate(
     kind: 'gold' | 'lilac' | 'violet',
     t: number,
     phase?: number,
+    scale = 1,
 ): void {
     const k = h * 0.3;
     /** Traces the plate's slanted outline, `i` in from its edge. */
@@ -1460,11 +1198,11 @@ function slantPlate(
     ctx.lineJoin = 'round';
     if (kind !== 'violet') {
         ctx.shadowColor = kind === 'gold' ? 'rgba(255,190,60,0.55)' : 'rgba(200,150,255,0.55)';
-        ctx.shadowBlur = 30 + 6 * Math.sin(t * 3);
+        ctx.shadowBlur = (30 + 6 * Math.sin(t * 3)) * scale;
     }
     shape(0);
     ctx.strokeStyle = '#1a0a10';
-    ctx.lineWidth = 16;
+    ctx.lineWidth = 16 * scale;
     ctx.stroke();
     ctx.shadowBlur = 0;
     const rim = ctx.createLinearGradient(0, y, 0, y + h);
@@ -1487,7 +1225,7 @@ function slantPlate(
         fill.addColorStop(0.5, '#25103f');
         fill.addColorStop(1, '#341762');
     }
-    shape(7);
+    shape(7 * scale);
     ctx.fillStyle = fill;
     ctx.fill();
     ctx.clip();
@@ -1497,11 +1235,19 @@ function slantPlate(
     ctx.fillStyle = hl;
     ctx.fillRect(x, y, w, h * 0.5);
     ctx.restore();
-    if (phase !== undefined && kind !== 'violet') shine(ctx, () => shape(7), x, y, w, h, t, phase);
+    if (phase !== undefined && kind !== 'violet') shine(ctx, () => shape(7 * scale), x, y, w, h, t, phase);
 }
 
 /** A rounded plate over (x, y, w, h): deep violet with a gold edge (or a lilac one when `gold` is false). */
-function plate(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, gold: boolean): void {
+function plate(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    gold: boolean,
+    scale = 1,
+): void {
     const fill = ctx.createLinearGradient(0, y, 0, y + h);
     fill.addColorStop(0, '#4a2286');
     fill.addColorStop(0.5, '#22103f');
@@ -1510,19 +1256,19 @@ function plate(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h
     roundRect(ctx, x, y, w, h, h / 2);
     ctx.fill();
     ctx.strokeStyle = gold ? goldGradient(ctx, y, y + h) : 'rgba(255,200,120,0.9)';
-    ctx.lineWidth = 5;
+    ctx.lineWidth = 5 * scale;
     ctx.stroke();
 }
 
 /** A gold ring round a medal `r` across centred on (x, y): a dark outline under a gold band. */
-function medalRing(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): void {
+function medalRing(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, scale = 1): void {
     ctx.beginPath();
-    ctx.arc(x, y, r + 8, 0, Math.PI * 2);
+    ctx.arc(x, y, r + 8 * scale, 0, Math.PI * 2);
     ctx.strokeStyle = '#1a0a10';
-    ctx.lineWidth = 22;
+    ctx.lineWidth = 22 * scale;
     ctx.stroke();
     ctx.strokeStyle = goldGradient(ctx, y - r, y + r);
-    ctx.lineWidth = 14;
+    ctx.lineWidth = 14 * scale;
     ctx.stroke();
 }
 

@@ -336,10 +336,10 @@ function frame(now: number) {
     // as the new one builds itself up.
     const now2 = game.phaseName;
     if (ScreenTransition.between(was, now2) && !game.watching && !reducedMotion.matches)
-        wipe.begin(canvas, now2 === 'modes' || now2 === 'title');
+        wipe.begin(canvas, now2 === 'modes' || now2 === 'title', false, renderer.layout === 'tall');
     else if (was === now2 && game.screenTab !== wasTab && wasTab >= 0 && !reducedMotion.matches)
         // A change of tab: the old tab's content fades away as the new one slides in from the side moved to.
-        wipe.begin(canvas, game.screenTab < wasTab, true);
+        wipe.begin(canvas, game.screenTab < wasTab, true, renderer.layout === 'tall');
     game.draw();
     wipe.draw(canvas);
     syncPage();
