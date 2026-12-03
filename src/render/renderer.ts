@@ -722,17 +722,31 @@ export class Renderer {
         this.scenery.budget = 2;
     }
 
+    /**
+     * A menu's live demo meadow (Characters, Maps) at (x, y), `s` to a meadow unit: drawn as itself, without the
+     * zoom and bleed a round sets up each frame (those would push its top plate down and its bars off its sides).
+     */
+    private demoField(f: Field, x: number, y: number, s: number, time: number, tag: HudTag): void {
+        const lift = this.hudLift,
+            bleed = this.meadowBleed;
+        this.hudLift = 0;
+        this.meadowBleed = 0;
+        this.field(f, x, 0, time, tag, y, s);
+        this.hudLift = lift;
+        this.meadowBleed = bleed;
+    }
+
     /** The Characters screen (see roster-screen.ts), with the live demo meadow of the fairy in view. */
     roster(v: RosterView, time: number, demo: Field | null = null): void {
         const tag = { label: 'DEMO', color: demo?.fairy.color ?? '#ffffff' };
-        const draw = demo ? (x: number, y: number, s: number) => this.field(demo, x, 0, time, tag, y, s) : undefined;
+        const draw = demo ? (x: number, y: number, s: number) => this.demoField(demo, x, y, s, time, tag) : undefined;
         this.rosterScreen.draw(v, time, this.layout, this.viewH, this.viewX, draw);
     }
 
     /** The Maps screen, with its live demo meadow on the map in view (see maps-screen.ts). */
     maps(v: MapsView, time: number, demo: Field | null = null): void {
         const tag = { label: 'PREVIEW', color: '#8ff0a0' };
-        const draw = demo ? (x: number, y: number, s: number) => this.field(demo, x, 0, time, tag, y, s) : undefined;
+        const draw = demo ? (x: number, y: number, s: number) => this.demoField(demo, x, y, s, time, tag) : undefined;
         this.mapsScreen.draw(v, time, this.layout, this.viewH, this.viewX, draw);
     }
 

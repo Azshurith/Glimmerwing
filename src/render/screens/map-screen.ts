@@ -17,7 +17,7 @@ import type { MockFit } from './kit-ui';
 import { roundRect } from './emblems';
 import { goldEdge } from './lobby-screen';
 import { shine } from './kit';
-import { tracedPlate, tracedStar, tracedTitle } from './traced';
+import { tracedPlate, tracedTitle } from './traced';
 import { keyHints } from './ornate';
 
 /** A traced card's shape, from its middle: its frame's box (chosen, and not), its window, and its name pill's line. */
@@ -302,9 +302,6 @@ export class MapScreen {
         enter(ctx, 'hint', () =>
             inMock(() => {
                 const [x, y, w, h] = mock.hint;
-                tracedPlate(ctx, x, y + 14, w, h - 28, 60, t, 2, 'gold', 10);
-                tracedStar(ctx, x + 110, y + h / 2, 34, t);
-                tracedStar(ctx, x + w - 110, y + h / 2, 34, t);
                 // The keycaps at the mockup's scale (they're drawn in view units, 6 high).
                 const k = 7;
                 ctx.save();

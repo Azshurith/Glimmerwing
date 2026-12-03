@@ -351,7 +351,6 @@ export class MatchScreen {
         }
         const [, hy, hw, hh] = MOCK.hint;
         enter(ctx, 'hint', () => {
-            hintBar(ctx, MID - hw / 2, hy + 10, hw, hh - 20);
             // The keycaps at the mockup's scale (they're drawn in view units, 6 high).
             ctx.save();
             ctx.translate(MID, hy + hh / 2 + 2);
@@ -1349,23 +1348,3 @@ const MATCH_TOUCH_KEYS: KeyHint[] = [
     [['TAP'], 'A TAB OR BUTTON'],
     [['BACK'], 'TO THE HISTORY'],
 ];
-
-/** The hint bar along the foot over (x, y, w, h): a dark capsule in a gold rim. */
-function hintBar(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number): void {
-    ctx.save();
-    ctx.shadowColor = 'rgba(255,190,70,0.4)';
-    ctx.shadowBlur = 30;
-    ctx.fillStyle = '#1a0a10';
-    roundRect(ctx, x - 6, y - 6, w + 12, h + 12, (h + 12) / 2);
-    ctx.fill();
-    ctx.restore();
-    ctx.fillStyle = goldGradient(ctx, y, y + h);
-    roundRect(ctx, x, y, w, h, h / 2);
-    ctx.fill();
-    const fill = ctx.createLinearGradient(0, y, 0, y + h);
-    fill.addColorStop(0, '#3a1a70');
-    fill.addColorStop(1, '#1a0b36');
-    ctx.fillStyle = fill;
-    roundRect(ctx, x + 8, y + 8, w - 16, h - 16, (h - 16) / 2);
-    ctx.fill();
-}
