@@ -281,7 +281,6 @@ export class MapsScreen {
                     [['ESC'], 'BACK'],
                 ],
                 L.W / 2,
-                tall ? H - 12 : H - 9,
                 v.touch
                     ? [
                           [['TAP'], 'A STAGE'],
@@ -347,7 +346,6 @@ export class MapsScreen {
                     [['ESC'], 'BACK'],
                 ],
                 C.VIEW_W / 2,
-                C.VIEW_H - 9,
                 v.touch
                     ? [
                           [['TAP'], 'A STAGE'],

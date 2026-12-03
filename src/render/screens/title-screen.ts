@@ -428,7 +428,6 @@ export class TitleScreen {
                     [['ENTER', 'Z'], 'PICK'],
                 ],
                 cx,
-                ctaY + 16,
                 null,
                 { maxW: W - 16 },
             );

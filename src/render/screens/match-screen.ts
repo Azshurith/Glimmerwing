@@ -299,7 +299,7 @@ export class MatchScreen {
         ctx.translate(0, -dy);
 
         enter(ctx, 'hint', () => {
-            keyHints(ctx, matchKeys(v.tab), W / 2, tall ? H - 12 : H - 8, v.touch ? MATCH_TOUCH_KEYS : null, {
+            keyHints(ctx, matchKeys(v.tab), W / 2, v.touch ? MATCH_TOUCH_KEYS : null, {
                 maxW: W - 16,
             });
         });
@@ -349,17 +349,10 @@ export class MatchScreen {
                 goldRoundFrame(ctx, L + 70, cy, R - L - 140, ch, 60, 16);
             });
         }
-        const [, hy, hw, hh] = MOCK.hint;
-        enter(ctx, 'hint', () => {
-            // The keycaps at the mockup's scale (they're drawn in view units, 6 high).
-            ctx.save();
-            ctx.translate(MID, hy + hh / 2 + 2);
-            ctx.scale(HINT_SCALE, HINT_SCALE);
-            keyHints(ctx, matchKeys(v.tab), 0, 0, v.touch ? MATCH_TOUCH_KEYS : null, {
-                maxW: (hw - 150) / HINT_SCALE,
-            });
-            ctx.restore();
-        });
+        const hw = MOCK.hint[2];
+        enter(ctx, 'hint', () =>
+            keyHints(ctx, matchKeys(v.tab), MID, v.touch ? MATCH_TOUCH_KEYS : null, { maxW: hw - 150 }),
+        );
         ctx.restore();
         // The chart is drawn in view units inside its frame, so its lines and lettering stay crisp.
         if (v.tab === 'graphs' && stats) {
@@ -1329,9 +1322,6 @@ function ringShine(ctx: CanvasRenderingContext2D, x: number, y: number, r: numbe
     sparkle(ctx, x + Math.cos(a + 0.5) * (r + 8), y + Math.sin(a + 0.5) * (r + 8), 16);
     ctx.restore();
 }
-
-/** How much larger the landscape hint bar's keycaps are drawn than view units, in its mockup's pixels. */
-const HINT_SCALE = 6.4;
 
 /** The match details' key hints: tabs, the graphs (on Graphs), watching the replay, and back. */
 function matchKeys(tab: string): KeyHint[] {

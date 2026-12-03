@@ -331,7 +331,6 @@ export class LobbyScreen {
                         [['T'], 'CHAT'],
                     ],
                     isle.x,
-                    H - 6,
                     null,
                     { maxW: 260 },
                 ),
@@ -834,7 +833,6 @@ export class LobbyScreen {
                 [['ESC'], 'CLOSE'],
             ],
             W / 2,
-            H - (tall ? 16 : 7),
             v.touch
                 ? [
                       [['TAP'], 'A MODE TO PLAY'],
@@ -1118,7 +1116,6 @@ export class LobbyScreen {
                     [['ESC'], 'CLOSE'],
                 ],
                 -bleed + 12,
-                H - 10,
                 null,
                 { align: 'left' },
             );

@@ -387,20 +387,37 @@ export function ornateTitle(ctx: CanvasRenderingContext2D, title: string, W: num
     else wingedTitle(ctx, title, cx, y, size, t);
 }
 
+/** How the key hints along every screen's foot are placed: canvas pixels to a view unit, set by the renderer each frame. */
+const hintFrame = { u: 1 };
+
+/** How far above the screen's foot the key hints' middle sits, in view units: the same on every screen. */
+const HINT_FOOT = 9;
+
+/** Tell the key hints how many canvas pixels make a view unit this frame (`Renderer.begin`). */
+export function setHintUnit(u: number): void {
+    hintFrame.u = u;
+}
+
 /**
  * The key hints along a screen's foot, drawn the one way everywhere: each group's keys as small dark keycaps edged in
  * gold, what they do written beside them, and a faint gold rule between groups. On a touchscreen `touch` (when given)
- * replaces them, drawn just the same (a TAP or BACK cap, say). The row is centred on `cx` (or starts there, `align`
- * 'left'), and shrinks to fit within `maxW` when it would run wider.
+ * replaces them, drawn just the same (a TAP or BACK cap, say). Whatever the screen and however it's scaled, the row
+ * sits at the same height, `HINT_FOOT` above the screen's foot, at the same size; it's centred on `cx` (or starts there,
+ * `align` 'left') in the caller's units, and shrinks to fit within `maxW` (also the caller's units) when it would run
+ * wider.
  */
 export function keyHints(
     ctx: CanvasRenderingContext2D,
     hints: KeyHint[],
     cx: number,
-    y: number,
     touch: KeyHint[] | null,
     o: { maxW?: number; align?: 'center' | 'left' } = {},
 ): void {
+    // Where `cx` falls on the canvas, and how wide `maxW` is there, before leaving the caller's transform.
+    const m = ctx.getTransform(),
+        u = hintFrame.u,
+        ox = m.a * cx + m.e,
+        maxW = o.maxW === undefined ? undefined : (o.maxW * Math.hypot(m.a, m.b)) / u;
     const groups = touch ?? hints;
     ctx.save();
     ctx.textBaseline = 'alphabetic';
@@ -410,9 +427,8 @@ export function keyHints(
         ([keys, what]) => keys.reduce((a, k) => a + capW(k) + 2, 0) + 4 + ctx.measureText(what).width,
     );
     const total = groupW.reduce((a, b) => a + b, 0) + (groups.length - 1) * 16;
-    const k = o.maxW && total > o.maxW ? o.maxW / total : 1;
-    ctx.translate(cx, y);
-    ctx.scale(k, k);
+    const k = maxW && total > maxW ? maxW / total : 1;
+    ctx.setTransform(u * k, 0, 0, u * k, ox, ctx.canvas.height - HINT_FOOT * u);
     let x = o.align === 'left' ? 0 : -total / 2;
     groups.forEach(([keys, what], i) => {
         for (const key of keys) {

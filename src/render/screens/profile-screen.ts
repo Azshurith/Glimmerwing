@@ -295,7 +295,6 @@ export class ProfileScreen {
                           [['ESC'], 'BACK'],
                       ],
                 W / 2 + (tall ? 0 : (CARD_W + 12) / 2),
-                tall ? H - 12 : H - 6,
                 v.touch
                     ? v.tab === 'history'
                         ? [
@@ -366,7 +365,6 @@ export class ProfileScreen {
                           [['ESC'], 'BACK'],
                       ],
                 W / 2,
-                H - 8,
                 v.touch
                     ? v.tab === 'history'
                         ? [
