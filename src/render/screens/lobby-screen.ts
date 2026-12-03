@@ -35,11 +35,11 @@ export interface Box {
 export const LOBBY_NAV: { action: TitleAction; label: string; sub: string; color: string }[] = [
     { action: 'characters', label: 'CHARACTERS', sub: 'Meet the fairies', color: '#ff9ac8' },
     { action: 'maps', label: 'MAPS', sub: 'Stages and their monsters', color: '#8ff0a0' },
-    { action: 'profile', label: 'PROFILE', sub: 'Record, history, ranking', color: '#8fd8ff' },
+    { action: 'profile', label: 'PROFILE', sub: 'Record and match history', color: '#8fd8ff' },
     { action: 'settings', label: 'SETTINGS', sub: 'Sound, display, keys', color: '#c9b8ff' },
 ];
 
-/** The quick buttons under the player's plate: the match history and the ranking (both on Profile), and the guide. */
+/** The quick buttons under the player's plate: the match history (on Profile), the ranking, and the guide. */
 export const LOBBY_QUICK = [
     { id: 'history', label: 'HISTORY', color: '#ffb35c' },
     { id: 'ranking', label: 'RANKING', color: '#ffd45c' },

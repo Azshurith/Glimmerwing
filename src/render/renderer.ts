@@ -11,6 +11,7 @@ import type {
     HudTag,
     LobbyView,
     ProfileView,
+    RankingView,
     ReplayPanelView,
     MatchInfoView,
     RosterView,
@@ -46,6 +47,7 @@ import { ARCADE } from './theme';
 import { MapScreen } from './screens/map-screen';
 import { LobbyScreen } from './screens/lobby-screen';
 import { ProfileScreen } from './screens/profile-screen';
+import { RankingScreen } from './screens/ranking-screen';
 import { MatchScreen } from './screens/match-screen';
 import { SettingsScreen } from './screens/settings-screen';
 import { RosterScreen } from './screens/roster-screen';
@@ -73,6 +75,7 @@ export class Renderer {
     private mapCards: HTMLCanvasElement[] = [];
     private mapFrame = 0;
     private profileScreen: ProfileScreen;
+    private rankingScreen: RankingScreen;
     private matchScreen: MatchScreen;
     /** HUD, console, popups and banners for a match. */
     private hudLayer: Hud;
@@ -145,6 +148,7 @@ export class Renderer {
         this.rosterScreen = new RosterScreen(this.ctx);
         this.mapsScreen = new MapsScreen(this.ctx);
         this.profileScreen = new ProfileScreen(this.ctx);
+        this.rankingScreen = new RankingScreen(this.ctx);
         this.matchScreen = new MatchScreen(this.ctx);
         this.settingsScreen = new SettingsScreen(this.ctx);
         this.mapScreen = new MapScreen(this.ctx);
@@ -763,6 +767,11 @@ export class Renderer {
             this.scenery.draw(ctx, 4242, 40, time, w, h, mapById(map) ?? undefined);
             ctx.restore();
         });
+    }
+
+    /** The Ranking screen (see ranking-screen.ts). */
+    ranking(v: RankingView, time: number): void {
+        this.rankingScreen.draw(v, time, this.layout, this.viewH, this.viewX);
     }
 
     /** The match details screen (see match-screen.ts). */

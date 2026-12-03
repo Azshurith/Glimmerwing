@@ -105,6 +105,23 @@ export interface LeaderEntry {
     at: string;
 }
 
+/** One line of the trophy ranking: a player's place, name, look and trophies. */
+export interface RankEntry {
+    rank: number;
+    playerId: number;
+    name: string;
+    /** Their avatar: the id of the fairy whose face they show. */
+    avatar: string;
+    trophies: number;
+}
+
+/** The trophy ranking (GET /api/me/ranking): the top of it, where the asking player stands, and how many there are. */
+export interface RankingResponse {
+    top: RankEntry[];
+    me: RankEntry | null;
+    players: number;
+}
+
 /** One game in a player's match history (GET /api/me/history): a match, or an Endless run (mode 'endless'). */
 export interface HistoryEntry {
     mode: string;

@@ -14,7 +14,17 @@ import { Player } from './database/entities/player';
 import { ProgressRow } from './database/entities/progress';
 import { ReplayRow } from './database/entities/replay';
 import { SettingsRow } from './database/entities/settings';
-import type { ChatMessage, PlayerLook, EndlessRank, HistoryEntry, LeaderEntry, Progress, ReplaySummary } from '@/types';
+import type {
+    ChatMessage,
+    PlayerLook,
+    EndlessRank,
+    HistoryEntry,
+    LeaderEntry,
+    Progress,
+    RankEntry,
+    RankingResponse,
+    ReplaySummary,
+} from '@/types';
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -102,6 +112,14 @@ function duplicateOn(e: unknown, index: string): boolean {
 
 /** A date column as ISO text. */
 const iso = (d: Date | string) => new Date(d).toISOString();
+
+/** A line of the trophy ranking as the database gives it. */
+interface RankRowSql {
+    player_id: number;
+    name: string;
+    avatar: string | null;
+    trophies: number;
+}
 
 /** The players, their saves, their history and their replays, kept in MariaDB. */
 export class Store {
@@ -356,6 +374,46 @@ export class Store {
             map: x.map,
             at: iso(x.created_at),
         }));
+    }
+
+    /**
+     * The trophy ranking: the `limit` players with the most trophies (ties go to whoever joined first), where player
+     * `id` stands among everyone with a record, and how many that is.
+     */
+    async ranking(id: number, limit: number): Promise<RankingResponse> {
+        const ranked = `FROM players_progress pp JOIN players p ON p.id = pp.player_id AND p.deleted_at IS NULL
+            WHERE pp.deleted_at IS NULL`;
+        const rows = await this.rows<RankRowSql>(
+            `SELECT pp.player_id, p.name, p.avatar, pp.trophies ${ranked} ORDER BY pp.trophies DESC, pp.player_id
+             LIMIT ?`,
+            [limit],
+        );
+        /** One row as a line of the ranking at place `rank`. */
+        const entry = (x: RankRowSql, rank: number): RankEntry => ({
+            rank,
+            playerId: Number(x.player_id),
+            name: x.name,
+            avatar: x.avatar ?? 'pip',
+            trophies: Number(x.trophies),
+        });
+        const top = rows.map((x, i) => entry(x, i + 1));
+        const [all] = await this.rows<{ n: number | string }>(`SELECT COUNT(*) AS n ${ranked}`);
+        let me = top.find(e => e.playerId === id) ?? null;
+        if (!me) {
+            const [mine] = await this.rows<RankRowSql>(
+                `SELECT pp.player_id, p.name, p.avatar, pp.trophies ${ranked} AND pp.player_id = ?`,
+                [id],
+            );
+            if (mine) {
+                const t = Number(mine.trophies);
+                const [ahead] = await this.rows<{ n: number | string }>(
+                    `SELECT COUNT(*) AS n ${ranked} AND (pp.trophies > ? OR (pp.trophies = ? AND pp.player_id < ?))`,
+                    [t, t, id],
+                );
+                me = entry(mine, Number(ahead.n) + 1);
+            }
+        }
+        return { top, me, players: Number(all.n) };
     }
 
     /** Keep a replay; answers with its row id and share code. */
