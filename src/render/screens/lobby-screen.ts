@@ -151,16 +151,21 @@ export interface LobbyLayout {
     island: { x: number; y: number; r: number };
 }
 
-/** The bottom bar's four screens, two either side of PLAY, as boxes splitting the room between its ends and PLAY. */
-function barSlots(bar: Box, play: Box, pad: number): Box[] {
-    const lw = (play.x - pad - (bar.x + pad)) / 2,
-        rx = play.x + play.w + pad,
-        rw = (bar.x + bar.w - pad - rx) / 2;
+/**
+ * The bottom bar's four screens, two either side of PLAY, as boxes splitting each half's visible room evenly: from
+ * just inside its pointed end (`tip` in) to the edge of PLAY's setting (`inner` out from PLAY's face), so each
+ * button sits centred in its share and the divider between the two falls in the middle.
+ */
+function barSlots(bar: Box, play: Box, tip: number, inner: number): Box[] {
+    const lx0 = bar.x + tip,
+        lw = (play.x - inner - lx0) / 2,
+        rx0 = play.x + play.w + inner,
+        rw = (bar.x + bar.w - tip - rx0) / 2;
     return [
-        { x: bar.x + pad, y: bar.y, w: lw, h: bar.h },
-        { x: bar.x + pad + lw, y: bar.y, w: lw, h: bar.h },
-        { x: rx, y: bar.y, w: rw, h: bar.h },
-        { x: rx + rw, y: bar.y, w: rw, h: bar.h },
+        { x: lx0, y: bar.y, w: lw, h: bar.h },
+        { x: lx0 + lw, y: bar.y, w: lw, h: bar.h },
+        { x: rx0, y: bar.y, w: rw, h: bar.h },
+        { x: rx0 + rw, y: bar.y, w: rw, h: bar.h },
     ];
 }
 
@@ -223,7 +228,8 @@ function designLayout(layout: Layout, H: number, bleed: number): LobbyLayout {
         tiles: MODE_TILES.map(m => ({ x: W / 2 + m.x * 1.1, y: 194 + m.y * 1.1, d: m.d * 1.1 })),
         close: { x: R - 34, y: 34, w: 28, h: 28 },
         bar,
-        nav: barSlots(bar, play, compact ? 18 : 26),
+        // The halves' points are 18 long; PLAY's setting stands about 8 out from its face.
+        nav: barSlots(bar, play, 20, 10),
         plate: { x: L - 2, y: 2, w: compact ? 160 : 176, h: 40 },
         quick: LOBBY_QUICK.map((_, i) => ({ x: L + 2, y: 50 + i * 29, w: 80, h: 23 })),
         road,
@@ -1729,22 +1735,6 @@ export class LobbyScreen {
         lay.nav.forEach((n, i) => {
             const it = LOBBY_NAV[i],
                 on = v.focus === 'nav' && v.nav === i;
-            if (on) {
-                const lg = ctx.createRadialGradient(
-                    n.x + n.w / 2,
-                    n.y + n.h / 2,
-                    2,
-                    n.x + n.w / 2,
-                    n.y + n.h / 2,
-                    n.w * 0.6,
-                );
-                lg.addColorStop(0, hexA(it.color, 0.4));
-                lg.addColorStop(1, hexA(it.color, 0));
-                ctx.fillStyle = lg;
-                ctx.beginPath();
-                ctx.ellipse(n.x + n.w / 2, n.y + n.h / 2, n.w / 2, n.h / 2 - 3, 0, 0, Math.PI * 2);
-                ctx.fill();
-            }
             if (tall ? i > 0 : i === 1 || i === 3) {
                 ctx.fillStyle = 'rgba(233,185,73,0.5)';
                 ctx.fillRect(n.x, n.y + n.h * 0.25, 1, n.h * 0.5);
