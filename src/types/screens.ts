@@ -148,6 +148,34 @@ export interface ProfileView {
 /** Which half of the Profile screen is showing: the record and unlocks, or the match history. */
 export type ProfileTab = 'record' | 'history';
 
+/** Which board the Ranking screen shows: everyone, the player's friends, their guild, or this season. */
+export type RankingTab = 'global' | 'friends' | 'guild' | 'season';
+
+/** A line of the Ranking screen: a place, who holds it (name; avatar, a fairy's id), trophies, and if it's you. */
+export interface RankRow {
+    rank: number;
+    name: string;
+    avatar: string;
+    trophies: number;
+    me: boolean;
+}
+
+/** What the Ranking screen draws. */
+export interface RankingView {
+    touch: boolean;
+    tab: RankingTab;
+    /** The podium's three (fewer while fewer are ranked), then the rest of the list and the first of them in view. */
+    podium: RankRow[];
+    list: RankRow[];
+    start: number;
+    /** The player's own line, pinned at the foot (rank 0 while they aren't ranked). */
+    me: RankRow;
+    /** How many players are ranked (0 until the ranking has come). */
+    players: number;
+    /** A line shown in the list's place while it's loading, empty, or the board doesn't exist yet. */
+    message: string;
+}
+
 /** One game in Profile's match history. */
 export interface HistoryRow {
     /** The mode, on a coloured tag: VS CPU, 2 PLAYERS, ONLINE or ENDLESS. */

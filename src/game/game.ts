@@ -51,6 +51,9 @@ import type {
     MatchTab,
     ProfileTab,
     Placement,
+    RankingTab,
+    RankingView,
+    RankRow,
     Progress,
     Settings,
     LobbyFocus,
@@ -79,6 +82,7 @@ import {
     unpackControls,
 } from './replay';
 import { HISTORY_ROWS, profileBoxes } from '@/render/screens/profile-screen';
+import { RANKING_TABS, rankingBoxes } from '@/render/screens/ranking-screen';
 import { GRAPHS, MATCH_TABS, matchBoxes } from '@/render/screens/match-screen';
 import { fromSide, matchStats } from './match-stats';
 
@@ -98,6 +102,7 @@ const MENU_PHASES: Phase[] = [
     'roster',
     'maps',
     'profile',
+    'ranking',
     'settings',
     'matchinfo',
     'select',
@@ -376,6 +381,15 @@ export class Game {
     private historyMessage = '';
     private historyNote = '';
     private historyNoteT = 0;
+    /**
+     * The Ranking screen's board, the first line of its list in view, the wheel turned toward the next line, whether
+     * its scroll bar is held, and where a swipe on the list began (the pointer's y and the first line then).
+     */
+    private rankingTab: RankingTab = 'global';
+    private rankingStart = 0;
+    private rankingWheel = 0;
+    private rankingBar = false;
+    private rankingSwipe: { y: number; start: number } | null = null;
     /** The match details screen's tab and graph, and each game's numbers from its replay (by replay code). */
     private matchTab: MatchTab = 'overview';
     private matchGraph = 0;
@@ -610,6 +624,7 @@ export class Game {
      */
     get screenTab(): number {
         if (this.phase === 'profile') return this.profileTab === 'history' ? 1 : 0;
+        if (this.phase === 'ranking') return RANKING_TABS.indexOf(this.rankingTab);
         if (this.phase === 'matchinfo')
             return MATCH_TABS.indexOf(this.matchTab) * 10 + (this.matchTab === 'graphs' ? this.matchGraph : 0);
         return -1;
@@ -988,6 +1003,132 @@ export class Game {
         else this.openProfile('history', false);
         this.historyNote = '';
         this.ui('tick');
+    }
+
+    /** Open the Ranking screen on the global board, scrolled to the top, and fetch the ranking. */
+    openRanking(): void {
+        this.phase = 'ranking';
+        this.rankingTab = 'global';
+        this.rankingStart = 0;
+        this.rankingBar = false;
+        this.rankingSwipe = null;
+        void this.account.refreshRanking();
+    }
+
+    /** The lines of the board showing: everyone's from the server for the global board, none on the others yet. */
+    private rankingRows(): RankRow[] {
+        const r = this.account.ranking;
+        if (this.rankingTab !== 'global' || !r) return [];
+        return r.top.map(e => ({
+            rank: e.rank,
+            name: e.name,
+            avatar: e.avatar,
+            trophies: e.trophies,
+            me: e.playerId === this.account.id,
+        }));
+    }
+
+    /** What the Ranking screen shows. */
+    private rankingView(touch: boolean): RankingView {
+        const rows = this.rankingRows();
+        const r = this.account.ranking;
+        const mine = r?.me;
+        const me: RankRow = mine
+            ? { rank: mine.rank, name: mine.name, avatar: mine.avatar, trophies: mine.trophies, me: true }
+            : {
+                  rank: 0,
+                  name: this.account.name,
+                  avatar: this.account.look.avatar,
+                  trophies: this.progress.trophies,
+                  me: true,
+              };
+        let message = '';
+        if (this.rankingTab === 'friends')
+            message = 'Friends are on their way.\nOnce you can add them, see how you stack up here.';
+        else if (this.rankingTab === 'guild') message = 'Guilds are coming soon.\nRise through the ranks together.';
+        else if (this.rankingTab === 'season')
+            message = 'Seasons are coming soon.\nEach one will crown its own champions.';
+        else if (!r)
+            message = this.account.rankingFailed
+                ? 'The ranking lives on the game server.\nConnect to see where you stand.'
+                : 'Loading the ranking…';
+        else if (!rows.length) message = 'No one is ranked yet.\nWin a match to take the first place.';
+        return {
+            touch,
+            tab: this.rankingTab,
+            podium: rows.slice(0, 3),
+            list: rows.slice(3),
+            start: this.rankingStart,
+            me,
+            players: this.rankingTab === 'global' ? (r?.players ?? 0) : 0,
+            message,
+        };
+    }
+
+    /**
+     * The Ranking screen: left/right (or a tap) switch the board; up/down, the wheel, the ▲ ▼ buttons, the scroll bar
+     * or a swipe on the list scroll it. Esc goes back to the lobby.
+     */
+    private stepRanking(pr: Set<string>): void {
+        if (pr.has('Escape')) {
+            this.backToMenu();
+            return;
+        }
+        const boxes = rankingBoxes(this.r.layout, this.r.viewH, this.r.viewX);
+        const tap = this.input.tap;
+        let tab = RANKING_TABS.indexOf(this.rankingTab);
+        const n = RANKING_TABS.length;
+        if (['ArrowLeft', 'KeyA', 'KeyQ'].some(k => pr.has(k))) tab = (tab + n - 1) % n;
+        if (['ArrowRight', 'KeyD', 'KeyE'].some(k => pr.has(k)) || pr.has('Tab')) tab = (tab + 1) % n;
+        const onTab = tap ? boxes.tabs.findIndex(b => inBox(tap, b)) : -1;
+        if (onTab >= 0) tab = onTab;
+        if (RANKING_TABS[tab] !== this.rankingTab) {
+            this.rankingTab = RANKING_TABS[tab];
+            this.rankingStart = 0;
+            this.ui('tick');
+            return;
+        }
+        const lines = this.rankingRows().length - 3,
+            shown = boxes.rows.length,
+            max = Math.max(0, lines - shown);
+        let top = this.rankingStart;
+        if (['ArrowUp', 'KeyW'].some(k => pr.has(k))) top--;
+        if (['ArrowDown', 'KeyS'].some(k => pr.has(k))) top++;
+        if (tap && inBox(tap, boxes.up)) top--;
+        if (tap && inBox(tap, boxes.down)) top++;
+        // The wheel: a line for each notch (about 60 of its pixels), however finely a trackpad sends it.
+        this.rankingWheel += this.input.wheel;
+        while (Math.abs(this.rankingWheel) >= 60) {
+            const d = Math.sign(this.rankingWheel);
+            top += d;
+            this.rankingWheel -= d * 60;
+        }
+        const p = this.input.pointer;
+        // The scroll bar: a press on it takes hold, and the list follows the pointer along it until it's let go.
+        if (tap && max > 0 && inBox(tap, { ...boxes.bar, x: boxes.bar.x - 6, w: boxes.bar.w + 12 }))
+            this.rankingBar = true;
+        // A swipe on the list drags it along with the finger, a line for each line's height moved.
+        const list = boxes.rows.length
+            ? {
+                  x: boxes.rows[0].x,
+                  y: boxes.rows[0].y,
+                  w: boxes.rows[0].w,
+                  h: boxes.rows[shown - 1].y + boxes.rows[shown - 1].h - boxes.rows[0].y,
+              }
+            : null;
+        if (tap && list && !this.rankingBar && inBox(tap, list)) this.rankingSwipe = { y: tap.y, start: top };
+        if (!p) {
+            this.rankingBar = false;
+            this.rankingSwipe = null;
+        } else if (this.rankingBar) {
+            const k = Math.max(0, Math.min(1, (p.y - boxes.bar.y) / boxes.bar.h));
+            top = Math.round(k * max);
+        } else if (this.rankingSwipe && list) {
+            const pitch = list.h / shown;
+            top = this.rankingSwipe.start - Math.round((p.y - this.rankingSwipe.y) / pitch);
+        }
+        top = Math.max(0, Math.min(top, max));
+        if (top !== this.rankingStart) this.rankingStart = top;
     }
 
     /** Open the Profile screen on a tab and fetch the match history (the cursor stays put, unless `fresh`). */
@@ -1564,6 +1705,12 @@ export class Game {
 
     /** Back to the lobby, with the screen you came from lit on its bar (or the mode picker, from a match). */
     private backToMenu(): void {
+        if (this.phase === 'ranking') {
+            // Ranking opens from the quick buttons, so the lobby's cursor stays where it was.
+            this.phase = 'modes';
+            this.ui('tick');
+            return;
+        }
         const from = { roster: 0, maps: 1, profile: 2, settings: 3 }[this.phase as string];
         this.phase = 'modes';
         if (from !== undefined) {
@@ -1759,7 +1906,8 @@ export class Game {
             this.setChatOpen(false);
             const id = LOBBY_QUICK[quick].id;
             if (id === 'guide') this.onWantGuide?.();
-            else this.openProfile(id === 'history' ? 'history' : 'record');
+            else if (id === 'ranking') this.openRanking();
+            else this.openProfile('history');
             return;
         }
         if (screen >= 0) {
@@ -2302,6 +2450,10 @@ export class Game {
             this.stepMatchInfo(pr);
             return;
         }
+        if (this.phase === 'ranking') {
+            this.stepRanking(pr);
+            return;
+        }
         // Settings is the page's own panel under the heading bar; here only Esc (or ◀ Back) leaves it.
         if (this.phase === 'settings') {
             if (pr.has('Escape')) this.backToMenu();
@@ -2795,6 +2947,9 @@ export class Game {
                 if (e) r.matchInfo(this.matchInfo(e, touch), this.time);
                 break;
             }
+            case 'ranking':
+                r.ranking(this.rankingView(touch), this.time);
+                break;
             case 'profile':
                 r.profile(
                     {

@@ -17,6 +17,7 @@
 //   POST /api/me/reset                                     -> {progress}
 //   GET  /api/me/matches?limit=                            -> [match]
 //   GET  /api/me/history?limit=                            -> [match or Endless run, with its replay's code]
+//   GET  /api/me/ranking?limit=                            -> {top, me, players}  (the trophy ranking)
 //   GET  /api/me/replays?limit=                            -> [replay summary]
 //   POST /api/chat/world           {body}                  -> message   (cleaned and masked; 429 if too fast)
 //
@@ -322,6 +323,9 @@ export function apiRouter({ store, verifier, catalog, turns }: ApiDeps): Router 
     });
     api.get('/me/history', async (req, res) => {
         res.json(await db().history(me(res).id, limitOf(req, 30, 200)));
+    });
+    api.get('/me/ranking', async (req, res) => {
+        res.json(await db().ranking(me(res).id, limitOf(req, 50, 200)));
     });
     api.post('/chat/:channel', small, async (req, res) => {
         const channel = await chatChannel(db(), req),

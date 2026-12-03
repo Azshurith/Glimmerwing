@@ -9,6 +9,7 @@ import type {
     LeaderEntry,
     MeResponse,
     Progress,
+    RankingResponse,
     ReplayData,
     ReplaySummary,
     ResultResponse,
@@ -86,6 +87,9 @@ export class Account {
     leaders: LeaderEntry[] = [];
     /** Where the player's best Endless run ranks among everyone's, as last heard. */
     rank: EndlessRank | null = null;
+    /** The trophy ranking as last fetched (null until it has been), and whether the last try failed. */
+    ranking: RankingResponse | null = null;
+    rankingFailed = false;
     /** Told whenever the server's progress arrives (after games waiting here have been counted, say). */
     onProgress: ((p: Progress) => void) | null = null;
 
@@ -328,6 +332,27 @@ export class Account {
             return await apiCall<CatalogResponse>(this.base, 'GET', '/catalog');
         } catch {
             return null;
+        }
+    }
+
+    /** Fetch the trophy ranking: its top 100 and where the player stands. */
+    async refreshRanking(): Promise<void> {
+        if (!this.base) {
+            this.rankingFailed = true;
+            return;
+        }
+        try {
+            if (!this.stored) throw new Error('No player yet');
+            this.ranking = await apiCall<RankingResponse>(
+                this.base,
+                'GET',
+                '/me/ranking?limit=100',
+                undefined,
+                this.stored.token,
+            );
+            this.rankingFailed = false;
+        } catch {
+            this.rankingFailed = !this.ranking;
         }
     }
 

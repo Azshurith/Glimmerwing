@@ -119,6 +119,7 @@ const MENU_PHASES = new Set([
     'roster',
     'maps',
     'profile',
+    'ranking',
     'settings',
     'matchinfo',
     'select',
