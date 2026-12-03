@@ -117,9 +117,9 @@ function sweep(t: number, phase: number, period: number): number | null {
 }
 
 /**
- * A band of light sweeping left to right across a shape drawn in code, every `period` seconds (`phase` seconds into
- * the cycle), like the painted pieces' glints: `trace` traces the shape (beginning its own path), which bounds the
- * box (x, y, w, h).
+ * A band of light running left to right along the outline of a shape drawn in code, every `period` seconds (`phase`
+ * seconds into the cycle), like the painted pieces' glints: only the border catches the light, never the face.
+ * `trace` traces the shape (beginning its own path), which bounds the box (x, y, w, h).
  */
 export function shine(
     ctx: CanvasRenderingContext2D,
@@ -137,17 +137,27 @@ export function shine(
     // As wide as a seventh of the shape, or a third of its smaller side, so tall panels get a band, not a wash.
     const band = Math.max(w * 0.14, Math.min(h * 0.8, w * 0.3)),
         cx = x - band + (w + 2 * band) * at;
+    // The border's light, sized to the shape so it reads the same in view units and in a mockup's pixels.
+    const lw = Math.max(0.6, Math.min(w, h) * 0.05);
     ctx.save();
-    trace();
-    ctx.clip();
     ctx.globalCompositeOperation = 'lighter';
-    // Slanted, so it reads as light glancing across the surface.
-    const g = ctx.createLinearGradient(cx - band, y, cx + band, y + h * 0.7);
-    g.addColorStop(0, 'rgba(255,240,200,0)');
-    g.addColorStop(0.5, 'rgba(255,240,200,0.5)');
-    g.addColorStop(1, 'rgba(255,240,200,0)');
-    ctx.fillStyle = g;
-    ctx.fillRect(x, y, w, h);
+    ctx.lineJoin = 'round';
+    // Slanted, so it reads as light glancing along the edge.
+    const g = (a: number) => {
+        const grad = ctx.createLinearGradient(cx - band, y, cx + band, y + h * 0.7);
+        grad.addColorStop(0, 'rgba(255,240,200,0)');
+        grad.addColorStop(0.5, `rgba(255,240,200,${a})`);
+        grad.addColorStop(1, 'rgba(255,240,200,0)');
+        return grad;
+    };
+    // A soft glow along the edge, then the bright line on it.
+    trace();
+    ctx.strokeStyle = g(0.35);
+    ctx.lineWidth = lw * 3;
+    ctx.stroke();
+    ctx.strokeStyle = g(0.95);
+    ctx.lineWidth = lw;
+    ctx.stroke();
     ctx.restore();
 }
 
