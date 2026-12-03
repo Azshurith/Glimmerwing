@@ -5,6 +5,7 @@ import { kitReady, kitTitle } from './kit-ui';
 import { arcadeText, sparkle } from '@/render/draw';
 import { ARCADE } from '@/render/theme';
 import { roundRect } from './emblems';
+import type { KeyHint } from '@/types';
 import lakeUrl from '@/../assets/backgrounds/lobby-lake.jpg';
 import nightUrl from '@/../assets/backgrounds/menu-night.jpg';
 
@@ -387,55 +388,57 @@ export function ornateTitle(ctx: CanvasRenderingContext2D, title: string, W: num
 }
 
 /**
- * The key hints along the bottom of a menu screen, centred on (cx, y): each key drawn as a little gold-edged keycap,
- * then what it does, the groups split by thin gold lines. On a touchscreen `touch` is shown instead, plain.
+ * The key hints along a screen's foot, drawn the one way everywhere: each group's keys as small dark keycaps edged in
+ * gold, what they do written beside them, and a faint gold rule between groups. On a touchscreen `touch` (when given)
+ * replaces them, drawn just the same (a TAP or BACK cap, say). The row is centred on `cx` (or starts there, `align`
+ * 'left'), and shrinks to fit within `maxW` when it would run wider.
  */
 export function keyHints(
     ctx: CanvasRenderingContext2D,
-    hints: [string[], string][],
+    hints: KeyHint[],
     cx: number,
     y: number,
-    touch: string | null,
+    touch: KeyHint[] | null,
+    o: { maxW?: number; align?: 'center' | 'left' } = {},
 ): void {
+    const groups = touch ?? hints;
+    ctx.save();
     ctx.textBaseline = 'alphabetic';
-    if (touch !== null) {
-        ctx.textAlign = 'center';
-        ctx.font = `6px ${ARCADE}`;
-        ctx.fillStyle = 'rgba(203,188,245,0.8)';
-        ctx.fillText(touch, cx, y + 2.5);
-        return;
-    }
     ctx.font = `6px ${ARCADE}`;
     const capW = (k: string) => Math.max(11, ctx.measureText(k).width + 7);
-    const groupW = hints.map(
+    const groupW = groups.map(
         ([keys, what]) => keys.reduce((a, k) => a + capW(k) + 2, 0) + 4 + ctx.measureText(what).width,
     );
-    const total = groupW.reduce((a, b) => a + b, 0) + (hints.length - 1) * 16;
-    let x = cx - total / 2;
-    hints.forEach(([keys, what], i) => {
-        for (const k of keys) {
-            const w = capW(k);
+    const total = groupW.reduce((a, b) => a + b, 0) + (groups.length - 1) * 16;
+    const k = o.maxW && total > o.maxW ? o.maxW / total : 1;
+    ctx.translate(cx, y);
+    ctx.scale(k, k);
+    let x = o.align === 'left' ? 0 : -total / 2;
+    groups.forEach(([keys, what], i) => {
+        for (const key of keys) {
+            const w = capW(key);
             ctx.fillStyle = 'rgba(22,10,50,0.9)';
-            roundRect(ctx, x, y - 6, w, 11, 2.5);
+            roundRect(ctx, x, -6, w, 11, 2.5);
             ctx.fill();
-            ctx.strokeStyle = goldGradient(ctx, y - 6, y + 5);
+            ctx.strokeStyle = goldGradient(ctx, -6, 5);
             ctx.lineWidth = 0.8;
             ctx.stroke();
             ctx.textAlign = 'center';
             ctx.fillStyle = '#fff3c9';
-            ctx.fillText(k, x + w / 2, y + 2);
+            ctx.fillText(key, x + w / 2, 2);
             x += w + 2;
         }
         ctx.textAlign = 'left';
         ctx.fillStyle = 'rgba(239,230,255,0.85)';
-        ctx.fillText(what, x + 3, y + 2);
+        ctx.fillText(what, x + 3, 2);
         x += 4 + ctx.measureText(what).width;
-        if (i < hints.length - 1) {
+        if (i < groups.length - 1) {
             ctx.fillStyle = 'rgba(233,185,73,0.5)';
-            ctx.fillRect(x + 7.5, y - 5, 0.8, 9);
+            ctx.fillRect(x + 7.5, -5, 0.8, 9);
             x += 16;
         }
     });
+    ctx.restore();
 }
 
 /** A gold frame round `trace`'s shape, `width` thick, glowing softly, with a fainter line just inside it. */

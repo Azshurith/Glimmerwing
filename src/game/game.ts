@@ -37,6 +37,7 @@ import type {
     Mode,
     RoundMode,
     Transit,
+    KeyHint,
     MatchOutcome,
     NetEvent,
     Phase,
@@ -1608,9 +1609,9 @@ export class Game {
                 m => m.r > 0 && Math.hypot(tap.x - m.x, tap.y - m.y) <= m.r + 6,
             );
             if (hit >= 0) this.rosterIndex = hit;
-            // On a phone the tray's ◀ ▶ buttons step through the fairies.
-            else if (tall) {
-                const arrow = rosterArrows(this.r.viewH, this.rosterIndex).findIndex(
+            // The tray's ◀ ▶ buttons step through the fairies.
+            else {
+                const arrow = rosterArrows(this.r.layout, this.r.viewH, this.r.viewX, this.rosterIndex).findIndex(
                     a => Math.hypot(tap.x - a.x, tap.y - a.y) <= a.r,
                 );
                 if (arrow >= 0) this.rosterIndex = (this.rosterIndex + (arrow ? 1 : n - 1)) % n;
@@ -1633,9 +1634,9 @@ export class Game {
                 m => m.r > 0 && Math.hypot(tap.x - m.x, tap.y - m.y) <= m.r + 6,
             );
             if (hit >= 0) this.mapsIndex = hit;
-            // On a phone the tray's ◀ ▶ buttons step through the stages.
-            else if (this.r.layout === 'tall') {
-                const arrow = mapsArrows(this.r.viewH, this.mapsIndex).findIndex(
+            // The tray's ◀ ▶ buttons step through the stages.
+            else {
+                const arrow = mapsArrows(this.r.layout, this.r.viewH, this.r.viewX, this.mapsIndex).findIndex(
                     a => Math.hypot(tap.x - a.x, tap.y - a.y) <= a.r,
                 );
                 if (arrow >= 0) this.mapsIndex = (this.mapsIndex + (arrow ? 1 : n - 1)) % n;
@@ -2912,11 +2913,24 @@ export class Game {
                                   ? '2P  TAP A FAIRY'
                                   : '1P  TAP A FAIRY'
                               : 'TAP A FAIRY TO CHOOSE',
-                          'BACK BUTTON RETURNS',
+                      ]
+                    : [this.mode === 'versus' ? 'BOTH PLAYERS CHOOSE' : 'PRESS Z OR ENTER TO CHOOSE'];
+                const keys: KeyHint[] = touch
+                    ? [
+                          [['TAP'], 'A FAIRY'],
+                          [['BACK'], 'RETURN'],
                       ]
                     : this.mode === 'versus'
-                      ? ['1P  WASD + G     2P  ARROWS + ENTER', 'ESC  BACK']
-                      : ['PRESS Z OR ENTER TO CHOOSE', 'ARROWS MOVE  ·  ESC BACK'];
+                      ? [
+                            [['WASD', 'G'], '1P'],
+                            [['ARROWS', 'ENTER'], '2P'],
+                            [['ESC'], 'BACK'],
+                        ]
+                      : [
+                            [['◀', '▶', '▲', '▼'], 'MOVE'],
+                            [['Z', 'ENTER'], 'CHOOSE'],
+                            [['ESC'], 'BACK'],
+                        ];
                 const timer = this.online ? null : Math.ceil(SELECT_TIME - this.selectT);
                 const soloRun =
                     this.mode === 'endless'
@@ -2928,7 +2942,7 @@ export class Game {
                                       : 'SURVIVE ALONE',
                           }
                         : undefined;
-                r.select({ cards, sides, cursors, heading, timer, hints, solo: soloRun }, this.time);
+                r.select({ cards, sides, cursors, heading, timer, hints, keys, solo: soloRun }, this.time);
                 break;
             }
             case 'countdown': {

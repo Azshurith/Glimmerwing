@@ -18,6 +18,7 @@ import { roundRect } from './emblems';
 import { goldEdge } from './lobby-screen';
 import { shine } from './kit';
 import { tracedPlate, tracedStar, tracedTitle } from './traced';
+import { keyHints } from './ornate';
 
 /** A traced card's shape, from its middle: its frame's box (chosen, and not), its window, and its name pill's line. */
 interface CardGeom {
@@ -304,13 +305,29 @@ export class MapScreen {
                 tracedPlate(ctx, x, y + 14, w, h - 28, 60, t, 2, 'gold', 10);
                 tracedStar(ctx, x + 110, y + h / 2, 34, t);
                 tracedStar(ctx, x + w - 110, y + h / 2, 34, t);
-                const hint = v.touch
-                    ? 'TAP A STAGE  ·  WIN VS CPU OR ONLINE FOR TROPHIES'
-                    : 'ARROWS CHOOSE  ·  ENTER OR Z PLAY  ·  WIN VS CPU OR ONLINE FOR TROPHIES';
-                ctx.textAlign = 'center';
-                ctx.font = `44px ${ARCADE}`;
-                ctx.fillStyle = '#f0e6ff';
-                ctx.fillText(hint, x + w / 2, y + h / 2 + 15, w - 300);
+                // The keycaps at the mockup's scale (they're drawn in view units, 6 high).
+                const k = 7;
+                ctx.save();
+                ctx.translate(x + w / 2, y + h / 2 + 2);
+                ctx.scale(k, k);
+                keyHints(
+                    ctx,
+                    [
+                        [['◀', '▶', '▲', '▼'], 'CHOOSE'],
+                        [['ENTER'], 'PLAY'],
+                        [['ESC'], 'BACK'],
+                    ],
+                    0,
+                    0,
+                    v.touch
+                        ? [
+                              [['TAP'], 'A STAGE TO PLAY'],
+                              [['BACK'], 'RETURN'],
+                          ]
+                        : null,
+                    { maxW: (w - 300) / k },
+                );
+                ctx.restore();
             }),
         );
     }

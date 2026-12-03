@@ -540,8 +540,24 @@ export function rosterMedallions(
     }));
 }
 
-/** The phone tray's ◀ and ▶ buttons in view units (a little larger than drawn, for fingers): the tap targets. */
-export function rosterArrows(h: number = C.TALL_H, index = 0): { x: number; y: number; r: number }[] {
+/**
+ * The tray's ◀ and ▶ buttons in view units (a little larger than drawn, for fingers): the tap and click targets, on
+ * landscape's painted tray or the phone's.
+ */
+export function rosterArrows(
+    layout: Layout,
+    h: number = C.TALL_H,
+    bleed = 0,
+    index = 0,
+): { x: number; y: number; r: number }[] {
+    if (layout !== 'tall') {
+        if (!painted()) return [];
+        const f = rosterFits(bleed).tray,
+            m = MOCK.meds,
+            x0 = m.x0 - 96 - 210,
+            x1 = m.x0 + (FAIRIES.length - 1) * m.gap + 96 + 210;
+        return [x0 + 118, x1 - 118].map(x => ({ x: f.x + x * f.s, y: f.y + m.y * f.s, r: 118 * 0.7 * f.s }));
+    }
     const f = tallMenuFit(h);
     return tallTray(tallShift(f.h), index).arrows.map(a => ({
         x: f.x + a.x * f.s,
@@ -824,7 +840,13 @@ export class RosterScreen {
                 ],
                 L.W / 2,
                 tall ? H - 12 : H - 9,
-                v.touch ? 'TAP A FAIRY  ·  ◀ BACK' : null,
+                v.touch
+                    ? [
+                          [['TAP'], 'A FAIRY'],
+                          [['◀', '▶'], 'BROWSE'],
+                          [['BACK'], 'RETURN'],
+                      ]
+                    : null,
             ),
         );
         if (layout === 'tall' && v.demoOpen && !locked) this.popup(fy, v, H, demo);
@@ -894,7 +916,13 @@ export class RosterScreen {
                 ],
                 C.VIEW_W / 2,
                 C.VIEW_H - 9,
-                v.touch ? 'TAP A FAIRY  ·  ◀ BACK' : null,
+                v.touch
+                    ? [
+                          [['TAP'], 'A FAIRY'],
+                          [['◀', '▶'], 'BROWSE'],
+                          [['BACK'], 'RETURN'],
+                      ]
+                    : null,
             ),
         );
     }
