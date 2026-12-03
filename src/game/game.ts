@@ -17,8 +17,8 @@ import {
 } from '@/render/screens/lobby-screen';
 import { tallMenuFit } from '@/render/screens/menu-fit';
 import { modeAvailable } from '@/data/availability';
-import { rosterMedallions, rosterPreviewButton } from '@/render/screens/roster-screen';
-import { mapsMedallions } from '@/render/screens/maps-screen';
+import { rosterArrows, rosterMedallions, rosterPreviewButton } from '@/render/screens/roster-screen';
+import { mapsArrows, mapsMedallions } from '@/render/screens/maps-screen';
 import { MAP_CARDS, MAP_COLS, mapCards } from '@/render/screens/map-screen';
 import { MAPS, mapById, mapForSeed } from '@/data/maps';
 import { fairyAvailable, loadCatalog, mapAvailable, setCatalog } from '@/data/availability';
@@ -1604,10 +1604,17 @@ export class Game {
             this.rosterIndex = (this.rosterIndex + 1) % n;
         const tap = this.input.tap;
         if (tap) {
-            const hit = rosterMedallions(this.r.layout, this.r.viewH, this.r.viewX).findIndex(
-                m => Math.hypot(tap.x - m.x, tap.y - m.y) <= m.r + 6,
+            const hit = rosterMedallions(this.r.layout, this.r.viewH, this.r.viewX, this.rosterIndex).findIndex(
+                m => m.r > 0 && Math.hypot(tap.x - m.x, tap.y - m.y) <= m.r + 6,
             );
             if (hit >= 0) this.rosterIndex = hit;
+            // On a phone the tray's ◀ ▶ buttons step through the fairies.
+            else if (tall) {
+                const arrow = rosterArrows(this.r.viewH, this.rosterIndex).findIndex(
+                    a => Math.hypot(tap.x - a.x, tap.y - a.y) <= a.r,
+                );
+                if (arrow >= 0) this.rosterIndex = (this.rosterIndex + (arrow ? 1 : n - 1)) % n;
+            }
         }
         if (this.rosterIndex !== was) this.ui('tick');
         if (pr.has('Escape')) this.backToMenu();
@@ -1622,10 +1629,17 @@ export class Game {
         if (['ArrowRight', 'KeyD', 'ArrowDown', 'KeyS'].some(k => pr.has(k))) this.mapsIndex = (this.mapsIndex + 1) % n;
         const tap = this.input.tap;
         if (tap) {
-            const hit = mapsMedallions(this.r.layout, this.r.viewH, this.r.viewX).findIndex(
-                m => Math.hypot(tap.x - m.x, tap.y - m.y) <= m.r + 6,
+            const hit = mapsMedallions(this.r.layout, this.r.viewH, this.r.viewX, this.mapsIndex).findIndex(
+                m => m.r > 0 && Math.hypot(tap.x - m.x, tap.y - m.y) <= m.r + 6,
             );
             if (hit >= 0) this.mapsIndex = hit;
+            // On a phone the tray's ◀ ▶ buttons step through the stages.
+            else if (this.r.layout === 'tall') {
+                const arrow = mapsArrows(this.r.viewH, this.mapsIndex).findIndex(
+                    a => Math.hypot(tap.x - a.x, tap.y - a.y) <= a.r,
+                );
+                if (arrow >= 0) this.mapsIndex = (this.mapsIndex + (arrow ? 1 : n - 1)) % n;
+            }
         }
         if (this.mapsIndex !== was) this.ui('tick');
         if (pr.has('Escape')) this.backToMenu();

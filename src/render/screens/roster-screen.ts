@@ -6,6 +6,8 @@ import { drawFairy } from '@/render/entities/fairy';
 import { arcadeText, shade, slanted, sparkle } from '@/render/draw';
 import { ARCADE, FONT } from '@/render/theme';
 import { tallMenuFit } from './menu-fit';
+import { drawPhoneTray, phoneTray } from './phone-tray';
+import type { PhoneTray } from './phone-tray';
 import { PieceAtlas } from './kit';
 import { kitReady } from './kit-ui';
 import type { MockFit } from './kit-ui';
@@ -499,8 +501,15 @@ export function rosterPreviewButton(h: number = C.TALL_H): { x: number; y: numbe
     return { x: f.x + b.x * f.s, y: (b.y + tallShift(f.h)) * f.s, w: b.w * f.s, h: b.h * f.s };
 }
 
-/** Where each fairy's medallion sits along the bottom, in a layout's design units. */
-function designMedallions(layout: Layout, dy = 0): { x: number; y: number; r: number }[] {
+/** The phone's tray of fairies, in its design units: a few at a time round `index`, with its ◀ ▶ buttons. */
+function tallTray(dy: number, index: number): PhoneTray {
+    const L = LAYOUT.tall;
+    return phoneTray(FAIRIES.length, index, L.W, L.rowY + dy, 18, 44);
+}
+
+/** Where each fairy's medallion sits along the bottom, in a layout's design units (on a phone, round `index`). */
+function designMedallions(layout: Layout, dy = 0, index = 0): { x: number; y: number; r: number }[] {
+    if (layout === 'tall') return tallTray(dy, index).meds;
     const L = LAYOUT[layout],
         n = FAIRIES.length;
     // As many as fit across: on a phone the medallions shrink and close up once the roster gets long.
@@ -515,6 +524,7 @@ export function rosterMedallions(
     layout: Layout,
     h: number = C.TALL_H,
     bleed = 0,
+    index = 0,
 ): { x: number; y: number; r: number }[] {
     if (layout !== 'tall' && painted()) {
         const f = rosterFits(bleed).tray,
@@ -523,7 +533,21 @@ export function rosterMedallions(
     }
     if (layout !== 'tall') return designMedallions('wide');
     const f = tallMenuFit(h);
-    return designMedallions('tall', tallShift(f.h)).map(m => ({ x: f.x + m.x * f.s, y: m.y * f.s, r: m.r * f.s }));
+    return designMedallions('tall', tallShift(f.h), index).map(m => ({
+        x: f.x + m.x * f.s,
+        y: m.y * f.s,
+        r: m.r * f.s,
+    }));
+}
+
+/** The phone tray's ◀ and ▶ buttons in view units (a little larger than drawn, for fingers): the tap targets. */
+export function rosterArrows(h: number = C.TALL_H, index = 0): { x: number; y: number; r: number }[] {
+    const f = tallMenuFit(h);
+    return tallTray(tallShift(f.h), index).arrows.map(a => ({
+        x: f.x + a.x * f.s,
+        y: a.y * f.s,
+        r: (a.r + 6) * f.s,
+    }));
 }
 
 /** A small gold icon for a stat, about 9 across round (x, y): a wing for speed, lightning for charge, a bomb for burst,
@@ -782,11 +806,15 @@ export class RosterScreen {
         else if (!locked) enter(ctx, 'buttons', () => this.previewButton(fy, t), { i: 4 });
         enter(ctx, 'panels', () => this.info(fy, locked, info, layout === 'tall', t), { dx: 0, dy: 10 });
         ctx.restore();
-        const meds = designMedallions(layout, dy);
-        enter(ctx, 'buttons', () => this.tray(meds, t));
-        meds.forEach((m, i) =>
-            enter(ctx, 'buttons', () => this.medallion(FAIRIES[i], v.locked[i], m, i === v.index, t), { i }),
-        );
+        const meds = designMedallions(layout, dy, v.index);
+        if (tall) {
+            const tray = tallTray(dy, v.index);
+            enter(ctx, 'buttons', () => drawPhoneTray(ctx, tray, t));
+        } else enter(ctx, 'buttons', () => this.tray(meds, t));
+        meds.forEach((m, i) => {
+            if (m.r > 0)
+                enter(ctx, 'buttons', () => this.medallion(FAIRIES[i], v.locked[i], m, i === v.index, t), { i });
+        });
         enter(ctx, 'hint', () =>
             keyHints(
                 ctx,
@@ -1309,7 +1337,7 @@ export class RosterScreen {
             ctx.fillStyle = 'rgba(255,226,122,0.85)';
             ctx.textAlign = 'center';
             ctx.fillText('?', m.x, m.y + lift + 4);
-        } else drawFairy(ctx, fy, m.x, m.y + lift + 2, 0.75, t);
+        } else drawFairy(ctx, fy, m.x, m.y + lift + 2, 0.75 * Math.max(1, m.r / 15), t);
         ctx.restore();
         ctx.strokeStyle = on ? '#ffe9a0' : goldGradient(ctx, m.y - m.r, m.y + m.r);
         ctx.lineWidth = on ? 2.6 : 1.4;

@@ -9,6 +9,8 @@ import { drawTrophy } from '@/render/icons';
 import { ARCADE, FONT } from '@/render/theme';
 import { drawPadlock } from './map-screen';
 import { tallMenuFit } from './menu-fit';
+import { drawPhoneTray, phoneTray } from './phone-tray';
+import type { PhoneTray } from './phone-tray';
 import type { DemoDraw } from './roster-screen';
 import { demoFrame, drawDemoMeadow, paintedDemo, trayBar } from './roster-screen';
 import { PieceAtlas } from './kit';
@@ -45,16 +47,28 @@ const LAYOUT = {
 /** How far the tall screen's content moves down to sit centred in a view `h` tall. */
 const tallShift = (h: number) => Math.max(0, h - C.TALL_H) / 2;
 
-/** Where each map's medallion sits along the bottom, in a layout's design units. */
-function designMedallions(layout: Layout, dy = 0, bleed = 0): { x: number; y: number; r: number }[] {
+/** The phone's tray of stages, in its design units: a few at a time round `index`, with its ◀ ▶ buttons. */
+function tallTray(dy: number, index: number): PhoneTray {
+    const L = LAYOUT.tall;
+    return phoneTray(MAPS.length, index, L.W, L.rowY + dy, 17, 46, 12);
+}
+
+/** Where each map's medallion sits along the bottom, in a layout's design units (on a phone, round `index`). */
+function designMedallions(layout: Layout, dy = 0, bleed = 0, index = 0): { x: number; y: number; r: number }[] {
+    if (layout === 'tall') return tallTray(dy, index).meds;
     const L = LAYOUT[layout],
-        gap = L.r * 2 + (layout === 'tall' ? 5 : 10 + Math.min(14, bleed / 6));
+        gap = L.r * 2 + 10 + Math.min(14, bleed / 6);
     const x0 = L.W / 2 - ((MAPS.length - 1) * gap) / 2;
     return MAPS.map((_, i) => ({ x: x0 + i * gap, y: L.rowY + dy, r: L.r }));
 }
 
 /** The medallions in view units, for a layout, view height and widened-view bleed: the tap targets. */
-export function mapsMedallions(layout: Layout, h: number = C.TALL_H, bleed = 0): { x: number; y: number; r: number }[] {
+export function mapsMedallions(
+    layout: Layout,
+    h: number = C.TALL_H,
+    bleed = 0,
+    index = 0,
+): { x: number; y: number; r: number }[] {
     if (layout !== 'tall' && painted()) {
         const f = mapsFits(bleed);
         return discXs(f.trayW).map(x => ({
@@ -65,7 +79,21 @@ export function mapsMedallions(layout: Layout, h: number = C.TALL_H, bleed = 0):
     }
     if (layout !== 'tall') return designMedallions('wide', 0, bleed);
     const f = tallMenuFit(h);
-    return designMedallions('tall', tallShift(f.h)).map(m => ({ x: f.x + m.x * f.s, y: m.y * f.s, r: m.r * f.s }));
+    return designMedallions('tall', tallShift(f.h), 0, index).map(m => ({
+        x: f.x + m.x * f.s,
+        y: m.y * f.s,
+        r: m.r * f.s,
+    }));
+}
+
+/** The phone tray's ◀ and ▶ buttons in view units (a little larger than drawn, for fingers): the tap targets. */
+export function mapsArrows(h: number = C.TALL_H, index = 0): { x: number; y: number; r: number }[] {
+    const f = tallMenuFit(h);
+    return tallTray(tallShift(f.h), index).arrows.map(a => ({
+        x: f.x + a.x * f.s,
+        y: a.y * f.s,
+        r: (a.r + 6) * f.s,
+    }));
 }
 
 /** The painted Maps screen's pieces (cut from its mockup by tools/extract-screen-kit.py). */
@@ -210,19 +238,23 @@ export class MapsScreen {
         enter(ctx, 'panels', () => this.info(map, v.index, locked, info, tile, tall, t), { dx: -22 });
         enter(ctx, 'panels', () => this.demo(map, win, v.caption, demo), { dx: 22 });
         ctx.restore();
-        const meds = designMedallions(layout, dy, bleed);
-        enter(ctx, 'buttons', () => this.tray(meds, t));
-        meds.forEach((m, i) =>
-            enter(
-                ctx,
-                'buttons',
-                () => {
-                    this.medallion(MAPS[i], v.locked[i], m, i === v.index, t);
-                    this.nameTag(MAPS[i], m, i === v.index, tall);
-                },
-                { i },
-            ),
-        );
+        const meds = designMedallions(layout, dy, bleed, v.index);
+        if (tall) {
+            const tray = tallTray(dy, v.index);
+            enter(ctx, 'buttons', () => drawPhoneTray(ctx, tray, t));
+        } else enter(ctx, 'buttons', () => this.tray(meds, t));
+        meds.forEach((m, i) => {
+            if (m.r > 0)
+                enter(
+                    ctx,
+                    'buttons',
+                    () => {
+                        this.medallion(MAPS[i], v.locked[i], m, i === v.index, t);
+                        this.nameTag(MAPS[i], m, i === v.index, tall);
+                    },
+                    { i },
+                );
+        });
         enter(ctx, 'hint', () =>
             keyHints(
                 ctx,
