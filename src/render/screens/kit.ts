@@ -116,10 +116,22 @@ function sweep(t: number, phase: number, period: number): number | null {
     return at < run ? at / run : null;
 }
 
+/** The point `s` along the edge of the box (x, y, w, h), measured clockwise from its top left corner. */
+function edgePoint(x: number, y: number, w: number, h: number, s: number): [number, number] {
+    const p = 2 * (w + h);
+    s = ((s % p) + p) % p;
+    if (s < w) return [x + s, y];
+    if (s < w + h) return [x + w, y + s - w];
+    if (s < 2 * w + h) return [x + w - (s - w - h), y + h];
+    return [x, y + h - (s - 2 * w - h)];
+}
+
 /**
- * A band of light running left to right along the outline of a shape drawn in code, every `period` seconds (`phase`
- * seconds into the cycle), like the painted pieces' glints: only the border catches the light, never the face.
- * `trace` traces the shape (beginning its own path), which bounds the box (x, y, w, h).
+ * A spark of light travelling round and round the outline of a shape drawn in code, its tail fading behind it, like
+ * light running along a gold edge: only the border catches it, never the face, and only one stretch of it at a time.
+ * It goes round at an even pace along the edge (a lap takes about `period` × 1.4 seconds, so never less than 7) and
+ * `phase` puts each shape's spark at its own place. `trace` traces the shape (beginning its own path), which bounds
+ * the box (x, y, w, h).
  */
 export function shine(
     ctx: CanvasRenderingContext2D,
@@ -132,30 +144,50 @@ export function shine(
     phase: number,
     period = 6,
 ): void {
-    const at = sweep(t, phase, period);
-    if (at === null) return;
-    // As wide as a seventh of the shape, or a third of its smaller side, so tall panels get a band, not a wash.
-    const band = Math.max(w * 0.14, Math.min(h * 0.8, w * 0.3)),
-        cx = x - band + (w + 2 * band) * at;
+    if (w <= 0 || h <= 0 || !('createConicGradient' in ctx)) return;
+    const lap = Math.max(7, period * 1.4);
+    const p = 2 * (w + h),
+        head = (((t + phase * 1.7) / lap) % 1) * p,
+        tail = p * 0.24;
+    const cx = x + w / 2,
+        cy = y + h / 2;
+    const angleAt = (s: number) => {
+        const [px, py] = edgePoint(x, y, w, h, s);
+        return Math.atan2(py - cy, px - cx);
+    };
+    // The spark as seen from the middle of the box: a conic gradient lit from where its tail is to just past its head,
+    // the stops placed by where points evenly spaced along the edge fall, so it moves at one pace on long and short
+    // sides alike (an angle would race along a wide bar's middle and crawl round its ends).
+    const start = angleAt(head - tail);
+    const at = (s: number) => {
+        let a = angleAt(s) - start;
+        while (a < 0) a += Math.PI * 2;
+        return a / (Math.PI * 2);
+    };
+    const g = (peak: number) => {
+        const grad = ctx.createConicGradient(start, cx, cy);
+        const n = 8;
+        let last = 0;
+        for (let i = 0; i <= n; i++) {
+            const f = Math.max(last, at(head - tail + (tail * i) / n));
+            grad.addColorStop(Math.min(f, 0.999), `rgba(255,240,200,${peak * Math.pow(i / n, 1.6)})`);
+            last = f;
+        }
+        grad.addColorStop(Math.min(0.9995, Math.max(last, at(head + p * 0.015))), 'rgba(255,240,200,0)');
+        grad.addColorStop(1, 'rgba(255,240,200,0)');
+        return grad;
+    };
     // The border's light, sized to the shape so it reads the same in view units and in a mockup's pixels.
     const lw = Math.max(0.6, Math.min(w, h) * 0.05);
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.lineJoin = 'round';
-    // Slanted, so it reads as light glancing along the edge.
-    const g = (a: number) => {
-        const grad = ctx.createLinearGradient(cx - band, y, cx + band, y + h * 0.7);
-        grad.addColorStop(0, 'rgba(255,240,200,0)');
-        grad.addColorStop(0.5, `rgba(255,240,200,${a})`);
-        grad.addColorStop(1, 'rgba(255,240,200,0)');
-        return grad;
-    };
     // A soft glow along the edge, then the bright line on it.
     trace();
-    ctx.strokeStyle = g(0.35);
+    ctx.strokeStyle = g(0.3);
     ctx.lineWidth = lw * 3;
     ctx.stroke();
-    ctx.strokeStyle = g(0.95);
+    ctx.strokeStyle = g(0.9);
     ctx.lineWidth = lw;
     ctx.stroke();
     ctx.restore();
