@@ -1,17 +1,17 @@
-// What a request handler works with: the HTTP request and its answer, the server's parts, and the player asking.
-import type { Request, Response } from 'express';
+// What a request handler works with: what was asked (over the game's WebSocket, or plain HTTP for the few served
+// that way), how to answer it, the server's parts, and the player asking.
 import { HttpError } from '@server/helper/HttpError';
 import { int } from '@server/helper/Validate';
 import type { FriendsStore } from '@server/repository/FriendsStore';
 import type { GuildsStore } from '@server/repository/GuildsStore';
 import type { Store } from '@server/repository/Store';
-import type { PlayerRef, Services } from '@server/interfaces';
+import type { PlayerRef, RequestAnswer, RequestInput, Services } from '@server/interfaces';
 
 /** One request being answered. */
 export class RequestContext {
     constructor(
-        readonly req: Request,
-        readonly res: Response,
+        private readonly input: RequestInput,
+        private readonly answer: RequestAnswer,
         readonly services: Services,
         private readonly player: PlayerRef | null,
     ) {}
@@ -42,42 +42,54 @@ export class RequestContext {
 
     /** The JSON body as an object (empty when there was none). */
     get body(): Record<string, unknown> {
-        return (this.req.body ?? {}) as Record<string, unknown>;
+        const b = this.input.body;
+        return (b && typeof b === 'object' ? b : {}) as Record<string, unknown>;
     }
 
     /** A path parameter, as a string. */
     param(name: string): string {
-        return String(this.req.params[name] ?? '');
+        return String(this.input.params[name] ?? '');
     }
 
     /** The other player (or guild) a path's `:id` names, or 0. */
     otherId(): number {
-        return int(this.req.params.id, 1, 4e9, 0) || 0;
+        return int(this.input.params.id, 1, 4e9, 0) || 0;
     }
 
     /** A query parameter. */
     query(name: string): unknown {
-        return this.req.query[name];
+        return this.input.query[name];
     }
 
     /** The `after` query parameter: messages newer than this id. */
     after(): number {
-        return int(this.req.query.after, 0, Number.MAX_SAFE_INTEGER);
+        return int(this.input.query.after, 0, Number.MAX_SAFE_INTEGER);
     }
 
     /** The `limit` query parameter, 1 to `max`. */
     limit(def: number, max: number): number {
-        return int(this.req.query.limit ?? def, 1, max, def);
+        return int(this.input.query.limit ?? def, 1, max, def);
     }
 
     /** Answer with JSON. */
     json(data: unknown, status = 200): void {
-        this.res.status(status).json(data);
+        this.answer.json(status, data);
     }
 
     /** Answer `{ok: true}`. */
     ok(): void {
-        this.res.json({ ok: true });
+        this.answer.json(200, { ok: true });
+    }
+
+    /** Answer with a file (a picture): only over HTTP, where a browser fetches it by URL. */
+    file(type: string, data: Buffer, headers: Record<string, string> = {}): void {
+        if (!this.answer.file) throw new HttpError(400, 'Only over HTTP');
+        this.answer.file(type, data, headers);
+    }
+
+    /** The asker's address (for limits on making guests). */
+    get ip(): string {
+        return this.input.ip;
     }
 
     /** Send news to the players' open games at once (their live connections). */

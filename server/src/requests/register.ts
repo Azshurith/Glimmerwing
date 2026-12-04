@@ -1,5 +1,5 @@
-// Every request the server answers, so each registers itself (defineRequest, defineSocketRequest). HTTP requests
-// are matched in this order: a fixed path (/guilds/top) before one with a parameter in its place (/guilds/:id).
+// Every request the server answers, so each registers itself (defineRequest, defineSocketRequest). Requests
+// (over the WebSocket's `req`, or HTTP) are matched in this order: a fixed path (/guilds/top) before one with a parameter in its place (/guilds/:id).
 import './system/Health';
 import './system/GetCatalog';
 import './system/GetArt';
@@ -64,3 +64,4 @@ import './match/SendControls';
 import './match/Ping';
 import './live/GoLive';
 import './live/MoveTo';
+import './system/RunRequest';

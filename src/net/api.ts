@@ -1,10 +1,13 @@
+import { link } from './live';
 import { serverUrl } from './net';
+
+export { ApiError } from './live';
 
 declare const __GW_SERVER__: string;
 
 /**
- * Where the game's API lives: beside the online relay (its `/ws` becomes `/api`). A page opened from a file with
- * no server named has none, and keeps its saves in the browser only.
+ * Where the game server's few plain URLs live (the art's pictures): beside its WebSocket (`/ws` becomes `/api`).
+ * A page opened from a file with no server named has none, and keeps its saves in the browser only.
  */
 export function apiBase(): string | null {
     const named =
@@ -22,33 +25,11 @@ export function apiBase(): string | null {
     }
 }
 
-/** An answer from the API that wasn't a success. */
-export class ApiError extends Error {
-    constructor(
-        readonly status: number,
-        message: string,
-    ) {
-        super(message);
-    }
-}
-
 /**
- * Call the API: `method` on `path` (under the base), with an optional JSON body and the player's token. Resolves
- * with the parsed answer; rejects with an ApiError on an error status, or a TypeError when the server can't be
- * reached at all.
+ * Ask the game server: `method` on `path` (with its query), with an optional JSON body and the player's token. It
+ * goes over the game's own WebSocket (`link`), never plain HTTP. Resolves with the answer; rejects with an ApiError
+ * on a refusal, or a TypeError when the server can't be reached.
  */
-export async function apiCall<T>(base: string, method: string, path: string, body?: unknown, token?: string) {
-    const headers: Record<string, string> = {};
-    if (body !== undefined) headers['content-type'] = 'application/json';
-    if (token) headers.authorization = `Bearer ${token}`;
-    const res = await fetch(base + path, {
-        method,
-        headers,
-        // Never an old answer: the offline cache leaves /api alone, and so should the browser's.
-        cache: 'no-store',
-        body: body === undefined ? undefined : JSON.stringify(body),
-    });
-    const json = (await res.json().catch(() => ({}))) as { error?: string };
-    if (!res.ok) throw new ApiError(res.status, json.error ?? res.statusText);
-    return json as T;
+export function apiCall<T>(method: string, path: string, body?: unknown, token?: string): Promise<T> {
+    return link.request<T>(method, path, body, token);
 }

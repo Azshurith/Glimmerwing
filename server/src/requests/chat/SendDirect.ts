@@ -16,8 +16,9 @@ export class SendDirect implements IRequest {
         if (!text) throw new HttpError(400, `Say something (up to ${CHAT_MAX} characters)`);
         chatPace(p.id);
         const them = ctx.otherId();
-        ctx.json(await ctx.friends().send(p.id, them, channel, text), 201);
-        ctx.notify([them], { t: 'dm', from: p.id });
+        const message = await ctx.friends().send(p.id, them, channel, text);
+        ctx.json(message, 201);
+        ctx.notify([them], { t: 'dm', from: p.id, message });
     }
 }
 

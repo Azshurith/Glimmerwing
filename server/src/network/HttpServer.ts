@@ -1,4 +1,4 @@
-// The Express app: the built game (dist/), the API under /api, and a health check.
+// The Express app: the built game (dist/), the few plain URLs under /api (the art's pictures), and a health check.
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import express from 'express';

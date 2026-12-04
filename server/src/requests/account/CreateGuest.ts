@@ -10,11 +10,8 @@ import type { IRequest } from '@server/interfaces';
 export class CreateGuest implements IRequest {
     /** POST /api/guest */
     async onRequest(ctx: RequestContext): Promise<void> {
-        const ip = String(ctx.req.headers['x-forwarded-for'] ?? ctx.req.socket.remoteAddress ?? '')
-            .split(',')[0]
-            .trim();
         const s = ctx.db();
-        guestMade(ip);
+        guestMade(ctx.ip);
         const name = ctx.body.name;
         const token = randomBytes(32).toString('base64url');
         const p = await s.createPlayer(hashToken(token), name ? playerName(name) : guestName());

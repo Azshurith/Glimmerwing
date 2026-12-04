@@ -13,9 +13,8 @@ export class GetArt implements IRequest {
         const s = ctx.db();
         const png = kind === 'characters' ? await s.characterSheet(m[1]) : await s.monsterSheet(m[1]);
         if (!png) throw new HttpError(404, 'No such picture');
-        ctx.res.set({ 'content-type': 'image/png', 'cache-control': 'public, max-age=31536000, immutable' });
-        ctx.res.send(png);
+        ctx.file('image/png', png, { 'cache-control': 'public, max-age=31536000, immutable' });
     }
 }
 
-defineRequest({ method: 'GET', path: '/art/:kind/:file', handler: GetArt, auth: false });
+defineRequest({ method: 'GET', path: '/art/:kind/:file', handler: GetArt, auth: false, http: true });

@@ -35,8 +35,15 @@ export class Connection {
     seat: 0 | 1 = 0;
     /** Whether this is a game's live connection (news and presence), not one for playing. */
     live = false;
+    /** The token its requests last came with, and the player it named (so it's looked up once). */
+    token: string | null = null;
+    asker: PlayerRef | null = null;
 
-    constructor(readonly socket: Duplex) {}
+    constructor(
+        readonly socket: Duplex,
+        /** The address it came from (for limits on making guests). */
+        readonly ip = '',
+    ) {}
 
     /** Send a message. */
     send(obj: object): void {

@@ -725,6 +725,14 @@ export class GuildsStore {
         return messagesOf(this.db, rows, 'guild');
     }
 
+    /** Everyone in the player's guild, the player included (none without a guild). */
+    async memberIds(pid: number): Promise<number[]> {
+        const mine = await this.members.findOneBy({ playerId: pid });
+        if (!mine) return [];
+        const all = await this.members.find({ select: { playerId: true }, where: { guildId: mine.guildId } });
+        return all.map(m => m.playerId);
+    }
+
     /** Post to the player's guild chat; answers with the message. */
     async post(pid: number, channel: number, body: string): Promise<ChatMessage> {
         const m = await this.mine(pid);

@@ -10,4 +10,4 @@ export class Health implements IRequest {
     }
 }
 
-defineRequest({ method: 'GET', path: '/health', handler: Health, auth: false });
+defineRequest({ method: 'GET', path: '/health', handler: Health, auth: false, http: true });

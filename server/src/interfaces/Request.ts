@@ -22,9 +22,31 @@ export interface RequestMeta {
     auth?: boolean;
     /** Defaults to 'small' for POST and PUT, 'none' otherwise. */
     body?: BodySize;
+    /** Whether it's also served over plain HTTP under /api (only what a browser fetches by URL, such as pictures). */
+    http?: boolean;
+}
+
+/** What a request brings, whichever way it came: its JSON body, path parameters, query and the asker's address. */
+export interface RequestInput {
+    body: unknown;
+    params: Record<string, string>;
+    query: Record<string, unknown>;
+    ip: string;
+}
+
+/** How a request is answered: with JSON, or (over HTTP only) a file. */
+export interface RequestAnswer {
+    json(status: number, data: unknown): void;
+    file?(type: string, data: Buffer, headers: Record<string, string>): void;
 }
 
 /** A request's registration: its meta and its handler's class. */
 export interface RequestRegistration extends RequestMeta {
     handler: new () => IRequest;
+}
+
+/** The request a method and path name, and the path's parameters. */
+export interface RequestMatch {
+    registration: RequestRegistration;
+    params: Record<string, string>;
 }
