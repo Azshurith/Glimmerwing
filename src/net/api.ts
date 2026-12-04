@@ -26,10 +26,10 @@ export function apiBase(): string | null {
 }
 
 /**
- * Ask the game server: `method` on `path` (with its query), with an optional JSON body and the player's token. It
- * goes over the game's own WebSocket (`link`), never plain HTTP. Resolves with the answer; rejects with an ApiError
- * on a refusal, or a TypeError when the server can't be reached.
+ * Ask the game server: `method` on `path` (with its query), with an optional JSON body, as the player logged in on
+ * the game's own WebSocket (`link`), never plain HTTP. Resolves with the answer; rejects with an ApiError on a
+ * refusal, or a TypeError when the server can't be reached.
  */
-export function apiCall<T>(method: string, path: string, body?: unknown, token?: string): Promise<T> {
-    return link.request<T>(method, path, body, token);
+export function apiCall<T>(method: string, path: string, body?: unknown): Promise<T> {
+    return link.request<T>(method, path, body);
 }

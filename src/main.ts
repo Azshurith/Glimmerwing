@@ -19,8 +19,8 @@ const input = new Input(canvas);
 const sound = new Sound();
 const game = new Game(input, renderer, sound);
 input.setBindings(game.settings.keys);
-// Meet the game server: a guest account, and progress and settings kept in its database.
-void game.connectAccount();
+// What the game last heard from its server (the catalog), before anyone logs in.
+game.prepareAccount();
 input.viewSize = () => ({ w: renderer.viewW, h: renderer.viewH, ox: renderer.viewX });
 // Browsers only start audio after a gesture.
 for (const ev of ['keydown', 'pointerdown', 'touchstart'] as const)
@@ -33,12 +33,17 @@ const startMode = new URLSearchParams(location.search).get('mode');
 game.debugPaths = new URLSearchParams(location.search).get('debug') === 'paths';
 // A mode the server has switched off opens nothing: the menu shows it greyed out.
 if (startMode && modeAvailable(startMode)) {
+    // Straight past the title screen: log in as leaving it would.
+    game.logIn();
     if (startMode === 'cpu' || startMode === 'versus' || startMode === 'endless') game.start(startMode);
     else if (startMode === 'online') lobby.open();
 }
 // A shared replay link (?replay=CODE) opens straight into it.
 const replayCode = new URLSearchParams(location.search).get('replay');
-if (replayCode && /^[A-Za-z0-9]{10}$/.test(replayCode)) game.openReplayCode(replayCode.toUpperCase());
+if (replayCode && /^[A-Za-z0-9]{10}$/.test(replayCode)) {
+    game.logIn();
+    game.openReplayCode(replayCode.toUpperCase());
+}
 
 // ---- fitting the screen ---------------------------------------------------------
 // The view is 504x320 side by side, or the tall view on a portrait screen during a round
@@ -245,17 +250,14 @@ function syncTextInput(): void {
     shownField = f?.key ?? '';
 }
 
-/** Where the player last told the server they were, and when (ms), so friends see them in the lobby or a match. */
-let presence = '',
-    presenceAt = 0;
-/** Tell the server where the player is when that changes, and every 25 s while it doesn't. */
+/** Where the player last told the server they were, so friends see them in the lobby or a match. */
+let presence = '';
+/** Tell the server where the player is when that changes (it's said again on logging back in after a drop). */
 function syncPresence(): void {
-    const where = game.presence,
-        now = performance.now();
-    if (where === presence && now - presenceAt < 25_000) return;
+    const where = game.presence;
+    if (where === presence) return;
     presence = where;
-    presenceAt = now;
-    void game.account.checkIn(where);
+    game.account.checkIn(where);
 }
 
 let shownMode = '',

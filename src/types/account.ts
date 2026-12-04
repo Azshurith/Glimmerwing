@@ -22,7 +22,13 @@ export interface SyncedSettings {
     audio: AudioPrefs;
 }
 
-/** What the server knows of the signed-in player. */
+/** What logging in over the socket answers: the player's record, and a new guest's token. */
+export interface LoginAnswer {
+    token?: string;
+    me: MeResponse;
+}
+
+/** The player: their name, progress and settings the server keeps, Endless rank and look. */
 export interface MeResponse {
     id: number;
     name: string;

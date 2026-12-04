@@ -6,15 +6,7 @@ import type { IRequest } from '@server/interfaces';
 export class GetMe implements IRequest {
     /** GET /api/me */
     async onRequest(ctx: RequestContext): Promise<void> {
-        const s = ctx.db(),
-            p = ctx.me;
-        const [progress, settings, endless, look] = await Promise.all([
-            s.getProgress(p.id),
-            s.getSettings(p.id),
-            s.endlessRank(p.id),
-            s.lookOf(p.id),
-        ]);
-        ctx.json({ ...p, progress, settings, endless, look });
+        ctx.json(await ctx.db().about(ctx.me));
     }
 }
 

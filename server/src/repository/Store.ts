@@ -37,6 +37,7 @@ import type {
     GuildSkillCode,
     HistoryEntry,
     LeaderEntry,
+    MeResponse,
     Progress,
     RankEntry,
     RankingResponse,
@@ -104,6 +105,18 @@ export class Store {
     /** Note that a player was just here (they've closed the game: friends see how long ago). */
     async touch(id: number): Promise<void> {
         await this.players.update({ id }, { seenAt: new Date() });
+    }
+
+    /** All a game needs on logging in: the player, their progress and settings, Endless rank and look. */
+    async about(p: PlayerRef): Promise<MeResponse> {
+        const [progress, settings, endless, look] = await Promise.all([
+            this.getProgress(p.id),
+            this.getSettings(p.id),
+            this.endlessRank(p.id),
+            this.lookOf(p.id),
+        ]);
+        // Settings are kept as the game sent them (checked when saved).
+        return { ...p, progress, settings: settings as MeResponse['settings'], endless, look };
     }
 
     /** What a player wears in chat. */

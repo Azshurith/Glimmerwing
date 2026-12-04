@@ -1750,23 +1750,39 @@ export class Game {
     }
 
     /**
-     * Meet the game server (called once by the page at start-up): make a guest account if this browser has none,
-     * take on the server's progress (it decides that) and settings if saved there later than here, and from then
-     * on send settings changes and finished games up. The game plays on from this browser's copies the whole time;
-     * with no server it never hears back.
+     * Ready the account before anyone logs in (called once by the page at start-up): the hooks, and what's switched
+     * off and the art the server keeps as last heard, until the server says otherwise. Nothing goes to the server yet.
      */
-    async connectAccount(): Promise<void> {
+    prepareAccount(): void {
         this.sound.onChange = () => this.account.saveSettings(this.synced());
         this.account.onProgress = p => this.adoptProgress(p);
-        // What's switched off and the art the server keeps: as last heard at once, then the server's word.
         const kept = loadCatalog();
         if (kept) {
             useCatalogTexts(kept);
             useServerArt(kept.art, this.account.apiBase);
         }
+    }
+
+    /** Whether the player has logged in (left the title screen) this time the page is open. */
+    private loggedIn = false;
+
+    /**
+     * Log in (once, as the player leaves the title screen): connect the game's socket and log in over it, a guest
+     * account if this browser has none, then take on the server's progress (it decides that) and settings if saved
+     * there later than here. From then on everything the game asks goes over that socket, and settings changes and
+     * finished games go up it. The game plays on from this browser's copies the whole time; with no server it never
+     * hears back.
+     */
+    logIn(): void {
+        if (this.loggedIn) return;
+        this.loggedIn = true;
+        void this.connectAccount();
+    }
+
+    /** Logging in: the catalog, then the player's record, over the socket. */
+    private async connectAccount(): Promise<void> {
         this.refreshCatalog();
-        const got = await this.account.start(this.synced());
-        this.account.goLive(this.presence);
+        const got = await this.account.start(this.synced(), this.presence);
         if (got.progress) this.adoptProgress(got.progress);
         if (got.settings) {
             const s = got.settings.settings;
@@ -2645,8 +2661,10 @@ export class Game {
                 this.ui('ok');
                 this.phase = 'modes';
                 this.lobbyFocus = 'mode';
-                // Ask again, so a mode, fairy or map just switched on or off (or new art) shows as such.
-                this.refreshCatalog();
+                // Logging in connects the socket; once in, ask again so a mode, fairy or map just switched on or
+                // off (or new art) shows as such.
+                if (this.loggedIn) this.refreshCatalog();
+                else this.logIn();
             }
             return;
         }

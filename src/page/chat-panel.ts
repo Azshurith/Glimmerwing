@@ -268,18 +268,11 @@ export function initChatPanel(d: ChatPanelDeps): { sync: () => void } {
             worldLoaded = true;
             const token = d.account.token;
             if (guild && token)
-                addGuild(
-                    await apiCall<ChatMessage[]>('GET', `/me/guild/chat?after=${guildLast}&limit=50`, undefined, token),
-                );
+                addGuild(await apiCall<ChatMessage[]>('GET', `/me/guild/chat?after=${guildLast}&limit=50`));
             if (guild && token) guildLoaded = true;
             if (friend !== null && token) {
                 const who = friend;
-                const got = await apiCall<ChatMessage[]>(
-                    'GET',
-                    `/me/direct/${who}?after=${directLast}&limit=50`,
-                    undefined,
-                    token,
-                );
+                const got = await apiCall<ChatMessage[]>('GET', `/me/direct/${who}?after=${directLast}&limit=50`);
                 if (who === friend) {
                     addDirect(got);
                     directLoaded = true;
@@ -446,7 +439,6 @@ export function initChatPanel(d: ChatPanelDeps): { sync: () => void } {
                 'POST',
                 inGuild ? '/me/guild/chat' : to === null ? '/chat/world' : `/me/direct/${to}`,
                 { body: text },
-                token,
             );
             input.value = '';
             await poll();

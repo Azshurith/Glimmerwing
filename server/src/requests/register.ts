@@ -62,6 +62,6 @@ import './match/LeaveMatch';
 import './match/SelectFairy';
 import './match/SendControls';
 import './match/Ping';
-import './live/GoLive';
+import './account/Login';
 import './live/MoveTo';
 import './system/RunRequest';

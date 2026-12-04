@@ -1,5 +1,5 @@
 import { serverUrl } from './net';
-import type { FriendStatus, LiveAnswer, LiveNews } from '@/types';
+import type { FriendStatus, LiveAnswer, LiveNews, LoginAnswer } from '@/types';
 
 /** The longest wait between tries to reconnect (ms). */
 const RETRY_MAX = 30_000;
@@ -26,24 +26,21 @@ interface Waiting {
 }
 
 /**
- * The game's own connection to the server while it runs, apart from any match. Every request the game makes goes
- * over it (`req`, answered by `res` with the same id), and it hears news that can't wait (a friend request, a
- * friend coming online, a chat or private message). Once the player has an account it also tells the server who's
- * playing and where they are, so friends see them online at once and offline the moment the game closes. It
- * reconnects by itself.
+ * The game's own connection to the server, apart from any match, opened when the player logs in. Logging in over
+ * it (`login`, with the token this browser keeps, or none for a new guest) makes it the player's session: every
+ * request after goes over it (`req`, answered by `res` with the same id), news that can't wait comes down it (a
+ * friend request, a friend coming online, a chat or private message), and friends see the player online while it's
+ * open and offline the moment it closes. It reconnects by itself, logging in again as the same player.
  */
 export class LiveLink {
     private ws: WebSocket | null = null;
     private open = false;
     private retry = 1000;
     private timer = 0;
-    /** Where the player is (null until the game goes live), and the token the server was told. */
-    private where: FriendStatus | null = null;
-    private told: string | null = null;
+    /** The logged-in player's token and where they are (null until logged in). */
+    private session: { token: string; where: FriendStatus } | null = null;
     private seq = 0;
     private waiting = new Map<number, Waiting>();
-    /** The player's token, once there's an account. */
-    token: () => string | null = () => null;
     /** What to do with news. */
     onNews: ((m: LiveNews) => void) | null = null;
 
@@ -52,34 +49,49 @@ export class LiveLink {
         return this.open;
     }
 
-    /** Go live, the player being `where`. */
-    start(where: FriendStatus): void {
-        this.where = where;
-        this.tellLive();
-        this.ensure();
+    /**
+     * Log in with `token` (null for a new guest), the player being `where`: resolves with the player's record (and
+     * a new guest's token), after which the connection is their session.
+     */
+    async login(token: string | null, where: FriendStatus): Promise<LoginAnswer> {
+        if (this.session && this.session.token !== token) {
+            // Another account: the server knows this connection as the old one, so start afresh.
+            this.session = null;
+            this.ws?.close();
+        }
+        const got = await this.send<LoginAnswer>({ t: 'login', token: token ?? undefined, where });
+        this.session = { token: got.token ?? token ?? '', where };
+        return got;
     }
 
-    /** The player has moved: say so (it's said again on reconnecting). */
+    /** The player has moved: say so (it's said again on logging back in). */
     move(where: FriendStatus): void {
-        this.where = where;
-        if (this.open && this.told) this.ws?.send(JSON.stringify({ t: 'where', where }));
+        if (!this.session) return;
+        this.session.where = where;
+        if (this.open) this.ws?.send(JSON.stringify({ t: 'where', where }));
     }
 
     /**
-     * Ask the server: `method` on `path` (with its query), with an optional body and the player's token. Resolves
+     * Ask the server: `method` on `path` (with its query), with an optional body, as the logged-in player. Resolves
      * with the answer's data; rejects with an ApiError on a refusal, or a TypeError when the server can't be reached
      * or doesn't answer.
      */
-    request<T>(method: string, path: string, body?: unknown, token?: string): Promise<T> {
+    request<T>(method: string, path: string, body?: unknown): Promise<T> {
+        // The session's token goes along too, so a request that overtakes logging back in is still the player's.
+        return this.send<T>({ t: 'req', method, path, body, token: this.session?.token });
+    }
+
+    /** Send `msg` with a new id and wait for its answer. */
+    private send<T>(msg: object): Promise<T> {
         this.ensure();
         return new Promise<T>((resolve, reject) => {
             const id = ++this.seq;
-            const msg = JSON.stringify({ t: 'req', id, method, path, body, token });
+            const text = JSON.stringify({ ...msg, id });
             const timer = window.setTimeout(
                 () => this.settle(id, new TypeError("The game server didn't answer")),
                 ANSWER_WAIT,
             );
-            this.waiting.set(id, { msg, sent: false, resolve: d => resolve(d as T), reject, timer });
+            this.waiting.set(id, { msg: text, sent: false, resolve: d => resolve(d as T), reject, timer });
             if (this.open) this.flush();
         });
     }
@@ -87,19 +99,6 @@ export class LiveLink {
     /** Connect now, unless already connected or waiting to try again. */
     private ensure(): void {
         if (!this.ws && !this.timer) this.connect();
-    }
-
-    /** Tell the server whose game this is and where they are, once there's a token (again if it's changed). */
-    private tellLive(): void {
-        const token = this.token();
-        if (!this.open || this.where === null || !token || token === this.told) return;
-        if (this.told) {
-            // Another account: the server knows this connection as the old one, so start afresh.
-            this.ws?.close();
-            return;
-        }
-        this.told = token;
-        this.ws?.send(JSON.stringify({ t: 'live', token, where: this.where }));
     }
 
     /** Send every request still waiting to go out. */
@@ -137,8 +136,8 @@ export class LiveLink {
             opened = true;
             this.open = true;
             this.retry = 1000;
-            this.told = null;
-            this.tellLive();
+            // Back as the same player, before anything else goes out.
+            if (this.session) ws.send(JSON.stringify({ t: 'login', id: 0, resume: true, ...this.session }));
             this.flush();
         };
         ws.onmessage = e => {
@@ -158,7 +157,6 @@ export class LiveLink {
             if (this.ws !== ws) return;
             this.ws = null;
             this.open = false;
-            this.told = null;
             this.fail(opened);
         };
     }
@@ -170,7 +168,7 @@ export class LiveLink {
     private fail(hadOpened: boolean): void {
         for (const [id, w] of this.waiting)
             if (w.sent || !hadOpened) this.settle(id, new TypeError("Couldn't reach the game server"));
-        if (this.where === null && !this.waiting.size) return;
+        if (!this.session && !this.waiting.size) return;
         clearTimeout(this.timer);
         this.timer = window.setTimeout(() => this.connect(), this.retry);
         this.retry = Math.min(RETRY_MAX, this.retry * 2);
