@@ -108,6 +108,8 @@ export interface LobbyView {
     /** The latest World chat lines for the ticker, and whether the chat panel is open. */
     chat: { name: string; body: string }[];
     chatOpen: boolean;
+    /** On a phone, how far the friends drawer has slid in (0 shut, 1 open). */
+    friendsSlide: number;
     /** The friends the panel lists (online first), how many are online of how many, and requests waiting. */
     friends: LobbyFriend[];
     friendsOnline: number;

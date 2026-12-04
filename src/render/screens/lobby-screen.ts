@@ -13,7 +13,7 @@ import { mapById } from '@/data/maps';
 import type { Layout, LobbyView, MapTheme, TitleAction } from '@/types';
 import { arcadeText, slanted, sparkle } from '@/render/draw';
 import { drawTrophy } from '@/render/icons';
-import { ARCADE, SANS } from '@/render/theme';
+import { ARCADE, SANS, TITLE } from '@/render/theme';
 import { drawBadge, drawEmblem, hexA, roundRect } from './emblems';
 import { tallMenuFit } from './menu-fit';
 import { capsuleTab, drawMedal } from './profile-screen';
@@ -148,10 +148,11 @@ export interface LobbyLayout {
     ticker: Box;
     chat: Box;
     /**
-     * The friends panel down the right in landscape; none on a phone, where the FRIENDS button beside RANKING opens
-     * the Friends screen instead.
+     * The friends panel: down the right in landscape; on a phone the whole screen, sliding in from the right when the
+     * FRIENDS button beside RANKING is tapped, with its ✕ (`friendsClose`, null in landscape) to close it again.
      */
-    friends: Box | null;
+    friends: Box;
+    friendsClose: Box | null;
     /** The island: the centre of its top and how wide it is. */
     island: { x: number; y: number; r: number };
 }
@@ -212,7 +213,9 @@ function designLayout(layout: Layout, H: number, bleed: number): LobbyLayout {
             roadBar: { x: R - 12 - 3.5, y: 76, w: 7, h: H - 70 - 76 },
             ticker: { x: L + 8, y: H - 186, w: R - L - 16, h: 46 },
             chat: { x: L, y: 0, w: R - L, h: H },
-            friends: null,
+            // The drawer's list, under its heading (the drawer itself is the screen less a small margin).
+            friends: { x: L + 8, y: 46, w: R - L - 16, h: H - 56 },
+            friendsClose: { x: R - 40, y: 10, w: 28, h: 28 },
             island: { x: W / 2, y: iy, r: 96 },
         };
     }
@@ -247,6 +250,7 @@ function designLayout(layout: Layout, H: number, bleed: number): LobbyLayout {
         ticker: { x: L, y: 186, w: side + 10, h: 56 },
         chat: { x: -bleed, y: 0, w: Math.max(210, Math.min(280, W / 2 - 108 + bleed)), h: C.VIEW_H },
         friends: { x: R - side, y: 36, w: side, h: 206 },
+        friendsClose: null,
         island: { x: W / 2, y: 104, r: isle },
     };
 }
@@ -274,7 +278,8 @@ export function lobbyLayout(layout: Layout, h: number = C.TALL_H, bleed = 0): Lo
         roadBar: view(d.roadBar),
         ticker: view(d.ticker),
         chat: view(d.chat),
-        friends: d.friends && view(d.friends),
+        friends: view(d.friends),
+        friendsClose: d.friendsClose && view(d.friendsClose),
     };
 }
 
@@ -368,8 +373,7 @@ export class LobbyScreen {
             ),
         );
         enter(ctx, 'panels', () => this.ticker(v, lay.ticker, t), { dx: -22 });
-        const friends = lay.friends;
-        if (friends) enter(ctx, 'panels', () => this.friends(v, friends, t), { dx: 22 });
+        if (!lay.friendsClose) enter(ctx, 'panels', () => this.friends(v, lay.friends, t), { dx: 22 });
         enter(ctx, 'buttons', () => this.bottomBar(v, lay, t, tall), { i: 1, dy: 10 });
         enter(ctx, 'buttons', () => this.playButton(v, lay.play, t, tall), { box: lay.play, i: 2 });
         if (!v.touch && !tall && !v.chatOpen) {
@@ -390,6 +394,7 @@ export class LobbyScreen {
                 ),
             );
         }
+        if (lay.friendsClose && v.friendsSlide > 0) this.friendsDrawer(v, lay, lay.friendsClose, t, W, H, bleed);
         if (v.picking) this.modePicker(v, lay, t, stage, W, H, bleed, tall);
         if (v.roadOpen) this.trophyRoad(v, lay, t, stage, W, H, bleed, tall);
         ctx.restore();
@@ -690,13 +695,62 @@ export class LobbyScreen {
     }
 
     /**
+     * On a phone, the friends drawer: the friends panel over the whole screen, sliding in from the right as the chat
+     * slides in from the left, under a FRIENDS heading with a ✕ to close it; the screen behind dims as it comes.
+     */
+    private friendsDrawer(
+        v: LobbyView,
+        lay: LobbyLayout,
+        close: Box,
+        t: number,
+        W: number,
+        H: number,
+        bleed: number,
+    ): void {
+        const ctx = this.ctx;
+        const k = 1 - (1 - v.friendsSlide) ** 3;
+        ctx.fillStyle = `rgba(6,2,16,${0.55 * k})`;
+        ctx.fillRect(-bleed, 0, W + bleed * 2, H);
+        ctx.save();
+        ctx.translate((1 - k) * (W + bleed), 0);
+        const b = lay.friends;
+        const outer = { x: b.x - 4, y: 4, w: b.w + 8, h: b.y + b.h + 4 - 4 };
+        lobbyPanel(ctx, outer, 10, t, 3);
+        ctx.textAlign = 'left';
+        ctx.font = `900 15px ${TITLE}`;
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = 'rgba(20,6,40,0.9)';
+        ctx.strokeText('FRIENDS', outer.x + 14, close.y + close.h / 2 + 5);
+        ctx.fillStyle = '#ffd86a';
+        ctx.fillText('FRIENDS', outer.x + 14, close.y + close.h / 2 + 5);
+        // The ✕ in a gold ring.
+        const cx = close.x + close.w / 2,
+            cy = close.y + close.h / 2,
+            r = close.w / 2 - 2;
+        smallOrb(ctx, cx, cy, r);
+        goldRing(ctx, cx, cy, r, 1.4);
+        ctx.strokeStyle = '#fff6dc';
+        ctx.lineWidth = 2;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(cx - 4.5, cy - 4.5);
+        ctx.lineTo(cx + 4.5, cy + 4.5);
+        ctx.moveTo(cx + 4.5, cy - 4.5);
+        ctx.lineTo(cx - 4.5, cy + 4.5);
+        ctx.stroke();
+        this.friends(v, b, t, true);
+        ctx.restore();
+    }
+
+    /**
      * The friends panel: how many friends are online, a line per friend (online first: their face, name and where
      * they are), or a word on adding some while there are none, and the buttons along the foot (the list, adding
      * someone, and requests, with a badge for those waiting).
      */
-    private friends(v: LobbyView, b: Box, t: number): void {
+    private friends(v: LobbyView, b: Box, t: number, bare = false): void {
         const ctx = this.ctx;
-        lobbyPanel(ctx, b, 9, t, 2.5);
+        if (!bare) lobbyPanel(ctx, b, 9, t, 2.5);
         ctx.textAlign = 'left';
         ctx.font = `6px ${ARCADE}`;
         ctx.fillStyle = '#cbbcf5';
