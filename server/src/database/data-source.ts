@@ -1,11 +1,22 @@
 import { DataSource } from 'typeorm';
 import { seedArt } from '@server/art-seed';
 import { seedCatalog } from '@server/catalog-seed';
-import { ChannelType, Character, GameMap, ModeType, Monster } from './entities/catalog';
+import {
+    ChannelType,
+    Character,
+    GameMap,
+    ModeType,
+    Monster,
+    QuestRow,
+    RoleType,
+    SkillRequirementRow,
+    SkillRow,
+} from './entities/catalog';
 import { ChatRow } from './entities/chat';
 import { EndlessRun } from './entities/endless-run';
 import { FriendRow, GiftRow } from './entities/friend';
 import {
+    GuildBannerRow,
     GuildCooperationRow,
     GuildGiftRow,
     GuildMemberRow,
@@ -31,6 +42,8 @@ import { ChatChannels1763251200008 } from './migrations/1763251200008-chat-chann
 import { Friends1763251200009 } from './migrations/1763251200009-friends';
 import { Guilds1763251200010 } from './migrations/1763251200010-guilds';
 import { GuildSkills1763251200011 } from './migrations/1763251200011-guild-skills';
+import { GuildCatalogs1763251200012 } from './migrations/1763251200012-guild-catalogs';
+import { seedGuildCatalog } from '@server/catalog-guild-seed';
 
 /** Every table's entity. */
 export const ENTITIES = [
@@ -44,6 +57,7 @@ export const ENTITIES = [
     GuildQuestRow,
     GuildSkillRow,
     GuildCooperationRow,
+    GuildBannerRow,
     Player,
     ProgressRow,
     SettingsRow,
@@ -55,6 +69,10 @@ export const ENTITIES = [
     ModeType,
     ChannelType,
     Monster,
+    RoleType,
+    SkillRow,
+    SkillRequirementRow,
+    QuestRow,
 ];
 
 /**
@@ -85,6 +103,7 @@ export function dataSource(env: NodeJS.ProcessEnv = process.env): DataSource {
             Friends1763251200009,
             Guilds1763251200010,
             GuildSkills1763251200011,
+            GuildCatalogs1763251200012,
         ],
         migrationsTableName: 'migrations',
         synchronize: false,
@@ -116,6 +135,7 @@ export async function openDatabase(env: NodeJS.ProcessEnv = process.env): Promis
     const ran = await db.runMigrations({ transaction: 'each' });
     for (const m of ran) console.warn(`Migrated: ${m.name}`);
     await seedCatalog(db);
+    await seedGuildCatalog(db);
     await seedArt(db);
     return db;
 }

@@ -19,8 +19,8 @@ export function guildLevel(xp: number): number {
     return l;
 }
 
-/** The stardust each member's daily guild gift is worth at `level`, with `bloom` levels of Gift Bloom. */
-export const guildGift = (level: number, bloom = 0): number => 5 + level + bloom * 2;
+/** The stardust each member's daily guild gift is worth at `level`, with `extra` from Gift Bloom. */
+export const guildGift = (level: number, extra = 0): number => 5 + level + extra;
 
 /** The XP a member's counted game brings their guild: a match won or lost (and its trophies), an Endless run. */
 export const GUILD_XP = { win: 120, loss: 30, perTrophy: 2, endlessPerMinute: 30 } as const;

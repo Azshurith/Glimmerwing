@@ -28,7 +28,7 @@ async function main(): Promise<void> {
     await catalog.refresh();
     const store = db ? new Store(db, catalog) : null;
     const friends = db ? new FriendsStore(db) : null;
-    const guilds = db ? new GuildsStore(db) : null;
+    const guilds = db ? new GuildsStore(db, catalog) : null;
     catalog.watch();
     const verifier = store ? Verifier.create() : null;
     const turns = new Turns();

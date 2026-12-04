@@ -1,12 +1,13 @@
-// Guilds in MariaDB: the guilds and their members, requests to join, daily gifts, weekly quests, guild skills (and
-// the members' cooperations on them) and guild chat (players_messages on the 'guild' channel). The lists (place by members' trophies, this week's Guild War score)
-// are worked out from every guild at once; there are few enough of them for that.
+// Guilds in MariaDB: the guilds, their banners and members (each with a role from types_roles), requests to join,
+// daily gifts, weekly quests (from the quests catalog), guild skills (from the skills catalog, and the members'
+// cooperations on them) and guild chat (players_messages on the 'guild' channel). The lists (place by members'
+// trophies, this week's Guild War score) are worked out from every guild at once; there are few enough for that.
 import type { DataSource } from 'typeorm';
 import { cleanText } from './chat-filter';
 import { HttpError } from './http-error';
 import { statusOf } from './presence';
-import { fromJson } from './database/entities/columns';
-import { DEFAULT_BANNER, GUILD_QUESTS, cleanBanner, guildGift, guildLevel, weekEnd, weekStart } from '@/data/guilds';
+import type { Catalog } from './catalog';
+import { DEFAULT_BANNER, cleanBanner, guildGift, guildLevel, weekEnd, weekStart } from '@/data/guilds';
 import { playerLevel } from '@/data/levels';
 import {
     COOP_COST,
@@ -16,6 +17,7 @@ import {
     coopDaily,
     guildCapFor,
     guildSkill,
+    skillEffect,
     skillLevels,
     skillOpen,
 } from '@/data/guild-skills';
@@ -27,6 +29,7 @@ import type {
     GuildMeResponse,
     GuildMember,
     GuildQuest,
+    GuildBanner,
     GuildRole,
     GuildSkillCode,
     GuildSkillState,
@@ -42,7 +45,11 @@ interface GuildSql {
     notice: string;
     xp: number | string;
     is_open: number;
-    banner: unknown;
+    shape: number | null;
+    emblem: number | null;
+    frame: number | null;
+    pattern: number | null;
+    color: number | null;
     leader_id: number;
     leader_name: string;
     leader_avatar: string;
@@ -79,7 +86,15 @@ const thisWeek = () => weekStart().toISOString().slice(0, 10);
 
 /** Guilds, kept in MariaDB. */
 export class GuildsStore {
-    constructor(private db: DataSource) {}
+    constructor(
+        private db: DataSource,
+        private catalog: Catalog,
+    ) {}
+
+    /** The guild skills switched on, as the catalog has them. */
+    private get defs() {
+        return this.catalog.skillDefs();
+    }
 
     /** Rows of a raw query. */
     private rows<T>(sql: string, args: unknown[] = []): Promise<T[]> {
@@ -89,7 +104,8 @@ export class GuildsStore {
     /** Every guild's skills it has started, by guild id. */
     private async skillsAll(): Promise<Map<number, GuildSkillState[]>> {
         const rows = await this.rows<{ guild_id: number; code: GuildSkillCode; level: number; exp: number }>(
-            'SELECT guild_id, code, level, exp FROM guilds_skills WHERE deleted_at IS NULL',
+            `SELECT g.guild_id, s.code, g.level, g.exp FROM guilds_skills g JOIN skills s ON s.id = g.skill_id
+             WHERE g.deleted_at IS NULL`,
         );
         const out = new Map<number, GuildSkillState[]>();
         for (const r of rows) {
@@ -113,11 +129,13 @@ export class GuildsStore {
      */
     private async all(): Promise<Full[]> {
         const rows = await this.rows<GuildSql>(
-            `SELECT g.id, g.name, g.tag, g.motto, g.notice, g.xp, g.is_open, g.banner, g.leader_id,
+            `SELECT g.id, g.name, g.tag, g.motto, g.notice, g.xp, g.is_open, g.leader_id,
+                b.shape, b.emblem, b.frame, b.pattern, b.color,
                 lp.name AS leader_name, lp.avatar AS leader_avatar,
                 COUNT(m.id) AS members, COALESCE(SUM(pp.trophies), 0) AS trophies
              FROM guilds g
              JOIN players lp ON lp.id = g.leader_id
+             LEFT JOIN guilds_banners b ON b.guild_id = g.id AND b.deleted_at IS NULL
              LEFT JOIN guilds_members m ON m.guild_id = g.id AND m.deleted_at IS NULL
              LEFT JOIN players_progress pp ON pp.player_id = m.player_id AND pp.deleted_at IS NULL
              WHERE g.deleted_at IS NULL
@@ -145,12 +163,12 @@ export class GuildsStore {
                 level,
                 xp,
                 members: Number(x.members),
-                cap: guildCapFor(levels),
+                cap: guildCapFor(this.defs, levels),
                 trophies: Number(x.trophies ?? 0),
                 rank: 0,
-                war: boosted(wars.get(Number(x.id)) ?? 0, 10, levels.drums),
+                war: boosted(wars.get(Number(x.id)) ?? 0, skillEffect(this.defs, levels, 'drums')),
                 open: !!Number(x.is_open),
-                banner: cleanBanner(fromJson(x.banner), level),
+                banner: cleanBanner(x.shape === null ? DEFAULT_BANNER : x, level),
                 leader: { id: Number(x.leader_id), name: x.leader_name, avatar: x.leader_avatar },
             };
         });
@@ -199,11 +217,13 @@ export class GuildsStore {
     /** A guild's members: leader first, then officers, then by the XP they've brought. */
     private async roster(gid: number): Promise<GuildMember[]> {
         const rows = await this.rows<PersonSql & { role: GuildRole; contributed: number | string }>(
-            `SELECT p.id, p.name, p.avatar, p.seen_at, pp.trophies, pp.best_trophies AS best, m.role, m.contributed
+            `SELECT p.id, p.name, p.avatar, p.seen_at, pp.trophies, pp.best_trophies AS best, r.code AS role,
+                m.contributed
              FROM guilds_members m JOIN players p ON p.id = m.player_id AND p.deleted_at IS NULL
+             JOIN types_roles r ON r.id = m.role_id
              LEFT JOIN players_progress pp ON pp.player_id = p.id AND pp.deleted_at IS NULL
              WHERE m.guild_id = ? AND m.deleted_at IS NULL
-             ORDER BY FIELD(m.role, 'leader', 'officer', 'member'), m.contributed DESC, p.name`,
+             ORDER BY r.sort_order, m.contributed DESC, p.name`,
             [gid],
         );
         return rows.map(x => ({
@@ -229,7 +249,8 @@ export class GuildsStore {
     /** Which guild a player is in, and their role, or null. */
     async memberOf(pid: number): Promise<{ guild: number; role: GuildRole } | null> {
         const [r] = await this.rows<{ guild_id: number; role: GuildRole }>(
-            `SELECT m.guild_id, m.role FROM guilds_members m JOIN guilds g ON g.id = m.guild_id AND g.deleted_at IS NULL
+            `SELECT m.guild_id, r.code AS role FROM guilds_members m
+             JOIN guilds g ON g.id = m.guild_id AND g.deleted_at IS NULL JOIN types_roles r ON r.id = m.role_id
              WHERE m.player_id = ? AND m.deleted_at IS NULL`,
             [pid],
         );
@@ -246,7 +267,7 @@ export class GuildsStore {
     /** This week's quests for guild `gid`, crediting the XP of any newly finished (more with Quest Mastery). */
     private async quests(gid: number): Promise<GuildQuest[]> {
         const since = weekStart(),
-            mastery = (await this.levelsOf(gid)).quests;
+            mastery = skillEffect(this.defs, await this.levelsOf(gid), 'quests');
         const [m] = await this.rows<{ wins: number | string | null; trophies: number | string | null }>(
             `SELECT SUM(x.won) AS wins, SUM(GREATEST(x.trophy_delta, 0)) AS trophies
              FROM players_matches x JOIN guilds_members m ON m.player_id = x.player_id AND m.deleted_at IS NULL
@@ -265,17 +286,18 @@ export class GuildsStore {
             endless: Math.floor(Number(r?.seconds ?? 0) / 60),
         };
         const out: GuildQuest[] = [];
-        for (const q of GUILD_QUESTS) {
+        for (const q of this.catalog.questDefs()) {
             const progress = got[q.code];
             const done = progress >= q.target;
             if (done) {
                 // The first time a guild is seen past the target this week, it's marked done and the XP given.
                 const res = (await this.db.query(
-                    'INSERT IGNORE INTO guilds_quests (guild_id, week, code) VALUES (?, ?, ?)',
+                    `INSERT IGNORE INTO guilds_quests (guild_id, week, quest_id)
+                     SELECT ?, ?, id FROM quests WHERE code = ?`,
                     [gid, thisWeek(), q.code],
                 )) as { affectedRows?: number };
                 if (Number(res.affectedRows) === 1)
-                    await this.rows('UPDATE guilds SET xp = xp + ? WHERE id = ?', [boosted(q.xp, 10, mastery), gid]);
+                    await this.rows('UPDATE guilds SET xp = xp + ? WHERE id = ?', [boosted(q.xp, mastery), gid]);
             }
             out.push({ ...q, progress: Math.min(progress, q.target), done });
         }
@@ -332,15 +354,15 @@ export class GuildsStore {
         const skills = (await this.skillsAll()).get(g.id) ?? [],
             levels = skillLevels(skills);
         const [own] = await this.rows<{ crests: number; focus: string | null }>(
-            `SELECT p.crests, g.focus_skill AS focus FROM players p JOIN guilds g ON g.id = ?
-             WHERE p.id = ?`,
+            `SELECT p.crests, s.code AS focus FROM players p JOIN guilds g ON g.id = ?
+             LEFT JOIN skills s ON s.id = g.focus_skill_id WHERE p.id = ?`,
             [g.id, pid],
         );
         const [coop] = await this.rows<{ count: number }>(
             'SELECT count FROM guilds_cooperations WHERE player_id = ? AND day = ? AND deleted_at IS NULL',
             [pid, today()],
         );
-        const focus = own?.focus && guildSkill(own.focus) ? (own.focus as GuildSkillCode) : null;
+        const focus = own?.focus && guildSkill(own.focus, this.defs) ? (own.focus as GuildSkillCode) : null;
         return {
             guild: {
                 ...g,
@@ -351,12 +373,13 @@ export class GuildsStore {
                 warRank,
                 weekEnds: weekEnd().toISOString(),
                 giftClaimed: !!gift,
-                gift: guildGift(g.level, levels.bloom),
+                gift: guildGift(g.level, skillEffect(this.defs, levels, 'bloom')),
                 skills,
+                skillDefs: this.defs,
                 focus,
                 crests: Number(own?.crests ?? 0),
                 coopUsed: Number(coop?.count ?? 0),
-                coopMax: coopDaily(levels),
+                coopMax: coopDaily(this.defs, levels),
             },
             asked: [],
         };
@@ -386,23 +409,36 @@ export class GuildsStore {
         let id: number;
         try {
             const r = (await this.db.query(
-                'INSERT INTO guilds (name, tag, motto, leader_id, banner, is_open) VALUES (?, ?, ?, ?, ?, ?)',
-                [name, tag, motto, pid, JSON.stringify(banner), input.open === false ? 0 : 1],
+                `INSERT INTO guilds (name, tag, motto, leader_id, is_open, focus_skill_id)
+                 VALUES (?, ?, ?, ?, ?, (SELECT id FROM skills WHERE code = 'expansion'))`,
+                [name, tag, motto, pid, input.open === false ? 0 : 1],
             )) as { insertId?: number | string };
             id = Number(r.insertId);
         } catch (e) {
             if ((e as { code?: string }).code === 'ER_DUP_ENTRY') throw new HttpError(409, 'That name or tag is taken');
             throw e;
         }
+        await this.saveBanner(id, banner);
         await this.enrol(id, pid, 'leader');
         return { id };
+    }
+
+    /** Keep guild `gid`'s banner (its one row in guilds_banners). */
+    private async saveBanner(gid: number, b: GuildBanner): Promise<void> {
+        await this.rows(
+            `INSERT INTO guilds_banners (guild_id, shape, emblem, frame, pattern, color) VALUES (?, ?, ?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE shape = VALUES(shape), emblem = VALUES(emblem), frame = VALUES(frame),
+                pattern = VALUES(pattern), color = VALUES(color), deleted_at = NULL`,
+            [gid, b.shape, b.emblem, b.frame, b.pattern, b.color],
+        );
     }
 
     /** Put a player in a guild (their one membership row, reused), and drop every request they'd sent. */
     private async enrol(gid: number, pid: number, role: GuildRole): Promise<void> {
         await this.rows(
-            `INSERT INTO guilds_members (guild_id, player_id, role) VALUES (?, ?, ?)
-             ON DUPLICATE KEY UPDATE guild_id = VALUES(guild_id), role = VALUES(role), contributed = 0,
+            `INSERT INTO guilds_members (guild_id, player_id, role_id)
+             VALUES (?, ?, (SELECT id FROM types_roles WHERE code = ?))
+             ON DUPLICATE KEY UPDATE guild_id = VALUES(guild_id), role_id = VALUES(role_id), contributed = 0,
                 deleted_at = NULL, created_at = NOW()`,
             [gid, pid, role],
         );
@@ -445,8 +481,9 @@ export class GuildsStore {
         const m = await this.mine(pid);
         if (m.role === 'leader') {
             const [next] = await this.rows<{ player_id: number }>(
-                `SELECT player_id FROM guilds_members WHERE guild_id = ? AND player_id <> ? AND deleted_at IS NULL
-                 ORDER BY FIELD(role, 'officer', 'member'), created_at LIMIT 1`,
+                `SELECT m.player_id FROM guilds_members m JOIN types_roles r ON r.id = m.role_id
+                 WHERE m.guild_id = ? AND m.player_id <> ? AND m.deleted_at IS NULL
+                 ORDER BY r.sort_order, m.created_at LIMIT 1`,
                 [m.guild, pid],
             );
             if (!next) {
@@ -463,7 +500,8 @@ export class GuildsStore {
     /** Make `pid` the guild's `role` (a new leader is written on the guild too). */
     private async setRole(gid: number, pid: number, role: GuildRole): Promise<void> {
         await this.rows(
-            'UPDATE guilds_members SET role = ? WHERE guild_id = ? AND player_id = ? AND deleted_at IS NULL',
+            `UPDATE guilds_members SET role_id = (SELECT id FROM types_roles WHERE code = ?)
+             WHERE guild_id = ? AND player_id = ? AND deleted_at IS NULL`,
             [role, gid, pid],
         );
         if (role === 'leader') await this.rows('UPDATE guilds SET leader_id = ? WHERE id = ?', [pid, gid]);
@@ -511,8 +549,7 @@ export class GuildsStore {
         }
         if (input.banner !== undefined) {
             const g = (await this.all()).find(x => x.id === m.guild);
-            set.push('banner = ?');
-            args.push(JSON.stringify(cleanBanner(input.banner, g?.level ?? 1)));
+            await this.saveBanner(m.guild, cleanBanner(input.banner, g?.level ?? 1));
         }
         if (input.name !== undefined) {
             set.push('name = ?');
@@ -591,7 +628,7 @@ export class GuildsStore {
     async claimGift(pid: number): Promise<{ stardust: number }> {
         const m = await this.mine(pid);
         const g = (await this.all()).find(x => x.id === m.guild);
-        const amount = guildGift(g?.level ?? 1, (await this.levelsOf(m.guild)).bloom);
+        const amount = guildGift(g?.level ?? 1, skillEffect(this.defs, await this.levelsOf(m.guild), 'bloom'));
         try {
             await this.rows('INSERT INTO guilds_gifts (guild_id, player_id, day, stardust) VALUES (?, ?, ?, ?)', [
                 m.guild,
@@ -615,10 +652,13 @@ export class GuildsStore {
     async setFocus(pid: number, code: unknown): Promise<void> {
         const m = await this.mine(pid);
         if (m.role === 'member') throw new HttpError(403, 'Only the leader and officers choose the focus');
-        const def = typeof code === 'string' ? guildSkill(code) : undefined;
+        const def = typeof code === 'string' ? guildSkill(code, this.defs) : undefined;
         if (!def) throw new HttpError(400, 'No such skill');
         if (!skillOpen(def, await this.levelsOf(m.guild))) throw new HttpError(409, `${def.name} isn't open yet`);
-        await this.rows('UPDATE guilds SET focus_skill = ? WHERE id = ?', [def.code, m.guild]);
+        await this.rows('UPDATE guilds SET focus_skill_id = (SELECT id FROM skills WHERE code = ?) WHERE id = ?', [
+            def.code,
+            m.guild,
+        ]);
     }
 
     /**
@@ -632,13 +672,16 @@ export class GuildsStore {
             /** Rows of a raw query inside the transaction. */
             const q = <T>(sql: string, args: unknown[] = []) => t.query(sql, args) as Promise<T[]>;
             const [g] = await q<{ focus: string | null }>(
-                'SELECT focus_skill AS focus FROM guilds WHERE id = ? AND deleted_at IS NULL FOR UPDATE',
+                `SELECT s.code AS focus FROM guilds g LEFT JOIN skills s ON s.id = g.focus_skill_id
+                 WHERE g.id = ? AND g.deleted_at IS NULL FOR UPDATE`,
                 [m.guild],
             );
-            const def = g?.focus ? guildSkill(g.focus) : undefined;
+            const defs = this.defs;
+            const def = g?.focus ? guildSkill(g.focus, defs) : undefined;
             if (!def) throw new HttpError(409, 'Your guild has no focus skill yet');
             const states = await q<{ code: GuildSkillCode; level: number; exp: number }>(
-                'SELECT code, level, exp FROM guilds_skills WHERE guild_id = ? AND deleted_at IS NULL FOR UPDATE',
+                `SELECT s.code, g.level, g.exp FROM guilds_skills g JOIN skills s ON s.id = g.skill_id
+                 WHERE g.guild_id = ? AND g.deleted_at IS NULL FOR UPDATE`,
                 [m.guild],
             );
             const levels = skillLevels(states.map(s => ({ code: s.code, level: Number(s.level), exp: 0 })));
@@ -652,7 +695,7 @@ export class GuildsStore {
                 [pid, today()],
             );
             const [me] = await q<{ crests: number }>('SELECT crests FROM players WHERE id = ? FOR UPDATE', [pid]);
-            const left = coopDaily(levels) - Number(coop?.count ?? 0);
+            const left = coopDaily(defs, levels) - Number(coop?.count ?? 0);
             if (left <= 0) throw new HttpError(409, "You've cooperated as much as you can today");
             const afford = Math.floor(Number(me?.crests ?? 0) / COOP_COST);
             if (afford <= 0) throw new HttpError(409, `Cooperating takes ${COOP_COST} crests`);
@@ -661,7 +704,8 @@ export class GuildsStore {
             const grown = addSkillExp(def, level, have, n * COOP_EXP);
             n = Math.min(n, Math.ceil(grown.used / COOP_EXP));
             await q(
-                `INSERT INTO guilds_skills (guild_id, code, level, exp) VALUES (?, ?, ?, ?)
+                `INSERT INTO guilds_skills (guild_id, skill_id, level, exp)
+                 VALUES (?, (SELECT id FROM skills WHERE code = ?), ?, ?)
                  ON DUPLICATE KEY UPDATE level = VALUES(level), exp = VALUES(exp), deleted_at = NULL`,
                 [m.guild, def.code, grown.level, grown.exp],
             );

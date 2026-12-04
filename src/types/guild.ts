@@ -73,6 +73,26 @@ export interface GuildQuest extends GuildQuestDef {
 /** The guild skills, by their codes (see src/data/guild-skills.ts). */
 export type GuildSkillCode = 'expansion' | 'bloom' | 'glory' | 'hoard' | 'quests' | 'drums' | 'golden';
 
+/**
+ * A guild skill as the types_skills catalog keeps it: its name and words; what it gives (`base` and `step` a level,
+ * read as `label` and `unit`); its highest level and the EXP its first level takes; its place in the tree (column,
+ * row) and the skills that must reach a level before it opens.
+ */
+export interface GuildSkillDef {
+    code: GuildSkillCode;
+    name: string;
+    description: string;
+    label: string;
+    unit: string;
+    base: number;
+    step: number;
+    max: number;
+    exp: number;
+    col: number;
+    row: number;
+    needs: { code: GuildSkillCode; level: number }[];
+}
+
 /** Where a guild stands with one skill: its level and the EXP it has toward the next. */
 export interface GuildSkillState {
     code: GuildSkillCode;
@@ -94,10 +114,12 @@ export interface MyGuild extends GuildSummary {
     giftClaimed: boolean;
     gift: number;
     /**
-     * The guild's skills (those it has started), the one its leader or officers have made its focus (the one
-     * members cooperate on), the player's crests, and how many of today's cooperations they've used of how many.
+     * The guild's skills (those it has started), every skill there is (from the catalog), the one its leader or
+     * officers have made its focus (the one members cooperate on), the player's crests, and how many of today's
+     * cooperations they've used of how many.
      */
     skills: GuildSkillState[];
+    skillDefs: GuildSkillDef[];
     focus: GuildSkillCode | null;
     crests: number;
     coopUsed: number;
