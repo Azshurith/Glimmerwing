@@ -12,13 +12,9 @@ import { ARCADE, FONT, SANS } from '@/render/theme';
 import { tallMenuFit } from './menu-fit';
 import { enter } from '@/render/transition';
 import { roundRect } from './emblems';
-import { PieceAtlas } from './kit';
 import { frameCrest, glassPanel, goldRoundFrame, namePlaque } from './roster-screen';
 import { kitReady, mockBox } from './kit-ui';
 import type { MockFit } from './kit-ui';
-import kitUrl from '@/../assets/ui/profile-kit.png';
-import goldUrl from '@/../assets/ui/profile-kit-gold.png';
-import { PROFILE_KIT } from '@/data/profile-kit';
 import { crest, goldGradient, keyHints, ornateScreen, ornateTitle, pointed } from './ornate';
 
 /** How far the tall screen's content moves down to sit centred in a view `h` tall. */
@@ -31,9 +27,6 @@ interface Box {
     w: number;
     h: number;
 }
-
-/** The Profile's painted pieces (`tools/extract-screen-kit.py profile`), used in landscape once loaded. */
-const KIT = new PieceAtlas(kitUrl, goldUrl, PROFILE_KIT);
 
 /**
  * The painted landscape Profile's layout, in its mockup's 2x pixels: each piece's box (the piece fills it), the tap
@@ -150,7 +143,7 @@ function rowSpan(R: number): { x: number; w: number; scroll: number } {
 }
 
 /** Whether landscape Profile is drawn from its painted pieces (once they've loaded). */
-const painted = () => KIT.ready() && kitReady();
+const painted = () => kitReady();
 
 /** How wide the player card is in landscape. */
 const CARD_W = 150;
@@ -330,14 +323,7 @@ export class ProfileScreen {
         };
         ctx.save();
         enter(ctx, 'bg', () => ornateScreen(ctx, t, W, H, bleed, '', false));
-        enter(ctx, 'bar', () =>
-            inFit(main, () => {
-                const [, ty, tw, th] = MOCK.title,
-                    tx = (W / 2 - main.x) / main.s - tw / 2;
-                KIT.draw(ctx, 'title', tx, ty, tw, th);
-                KIT.glint(ctx, 'title', tx, ty, tw, th, t, 0, 7);
-            }),
-        );
+        enter(ctx, 'bar', () => ornateTitle(ctx, 'PROFILE', W, t, false));
         enter(ctx, 'panels', () => inFit(card, () => drawPlayerCard(ctx, v, MOCK.card, t)), { dx: -22 });
         enter(ctx, 'buttons', () =>
             inFit(main, () => {
@@ -1392,8 +1378,6 @@ function tileIcon(ctx: CanvasRenderingContext2D, kind: string, x: number, y: num
     ctx.restore();
 }
 
-/** Whether the painted player card can be drawn (the Profile's pieces have loaded). */
-export const playerCardReady = (): boolean => KIT.ready();
 
 /** A sprig of laurel, `s` tall, curving out `dir` (−1 left, 1 right) from (x, y): a stem with leaves. */
 function laurel(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, dir: number, color = '#ffd45c'): void {

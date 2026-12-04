@@ -12,8 +12,8 @@ import { enter } from '@/render/transition';
 import { mockFit } from './kit-ui';
 import type { MockFit } from './kit-ui';
 import { goldEdge } from './lobby-screen';
-import { keyHints } from './ornate';
-import { edgeTones, tracedPlate, tracedRing, tracedStar, tracedTitle, tracedVs } from './traced';
+import { keyHints, ornateTitle } from './ornate';
+import { edgeTones, tracedPlate, tracedRing, tracedStar, tracedVs } from './traced';
 
 /**
  * A traced fairy select's layout, in its mockup's 2x pixels: each piece's box, each card's portrait window and where
@@ -329,18 +329,13 @@ export class SelectScreen {
             enter(ctx, 'bg', () => this.backdrop.draw(t, C.VIEW_W / 2 + bleed, 150, C.VIEW_W + 2 * bleed, C.VIEW_H));
         }
         ctx.restore();
+        // The heading, the same as every menu screen's, in view units.
+        enter(ctx, 'bar', () => ornateTitle(ctx, v.heading, tall ? C.TALL_W : C.VIEW_W, t, tall));
         ctx.save();
         ctx.translate(f.x, f.y);
         ctx.scale(f.s, f.s);
         v.sides.forEach((side, i) => {
             if (i === 0 || !v.solo) enter(ctx, 'panels', () => this.paintedCard(side, i, t), { dx: i ? 22 : -22 });
-        });
-        // On a phone the heading keeps to the top of the screen, beside the Back button, however tall it is.
-        enter(ctx, 'bar', () => {
-            ctx.save();
-            if (tall) ctx.translate(0, (2 - f.y) / f.s);
-            tracedTitle(ctx, v.heading, this.mock.title, t);
-            ctx.restore();
         });
         enter(ctx, 'buttons', () => this.paintedCentre(v, t), { dy: 10 });
         ctx.restore();

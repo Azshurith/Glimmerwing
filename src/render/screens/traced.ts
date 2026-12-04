@@ -1,9 +1,9 @@
-// Pieces of the painted select-screen mockups, traced in code: the winged heading banner, pointed plates in gold or
+// Pieces of the painted select-screen mockups, traced in code: pointed plates in gold or
 // lilac, gold rings and VS. They're drawn in a mockup's own pixels (big numbers: a heading is about 200 high), so
 // line widths and sizes here are in those pixels too.
 import { arcadeText, sparkle } from '@/render/draw';
 import { shine } from './kit';
-import { gloss, goldEdge, sweptWing } from './lobby-screen';
+import { gloss, goldEdge } from './lobby-screen';
 import { pointed } from './ornate';
 
 /** An edge's colours from top to bottom: gold, or lilac for the rival's side. */
@@ -48,24 +48,6 @@ export function tracedPlate(
 export function tracedStar(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, t: number): void {
     ctx.fillStyle = '#ffe7a0';
     sparkle(ctx, x, y, r * (0.8 + 0.2 * Math.abs(Math.sin(t * 2.4 + x))));
-}
-
-/**
- * A screen's heading in box `b` (x, y, w, h): a pointed violet plate in a heavy gold edge with a gold wing either
- * side, and `text` in gold on it.
- */
-export function tracedTitle(ctx: CanvasRenderingContext2D, text: string, b: readonly number[], t: number): void {
-    const [x, y, w, h] = b;
-    const wing = h * 1.05,
-        px = x + wing * 0.9,
-        pw = w - wing * 1.8,
-        py = y + h * 0.14,
-        ph = h * 0.74;
-    // The wings spread out from the plate's ends, their tips no higher than the heading's box.
-    sweptWing(ctx, px + ph * 0.2, py + ph * 0.95, wing, -1);
-    sweptWing(ctx, px + pw - ph * 0.2, py + ph * 0.95, wing, 1);
-    tracedPlate(ctx, px, py, pw, ph, ph * 0.42, t, 0.3, 'gold', ph * 0.08);
-    arcadeText(ctx, text, x + w / 2, py + ph * 0.72, ph * 0.62, ['#fffbe0', '#ffd45c', '#e88a1c'], 'center', pw - ph);
 }
 
 /** A gold ring of radius `r` round (x, y), `w` thick, catching the light now and then. */

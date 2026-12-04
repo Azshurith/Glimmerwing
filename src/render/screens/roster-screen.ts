@@ -8,12 +8,8 @@ import { ARCADE, FONT } from '@/render/theme';
 import { tallMenuFit } from './menu-fit';
 import { drawPhoneTray, phoneTray } from './phone-tray';
 import type { PhoneTray } from './phone-tray';
-import { PieceAtlas } from './kit';
 import { kitReady } from './kit-ui';
 import type { MockFit } from './kit-ui';
-import { ROSTER_KIT } from '@/data/roster-kit';
-import kitUrl from '@/../assets/ui/roster-kit.png';
-import goldUrl from '@/../assets/ui/roster-kit-gold.png';
 import { enter } from '@/render/transition';
 import { roundRect } from './emblems';
 import {
@@ -100,9 +96,6 @@ function skillsOf(fy: Fairy, locked: boolean): [string, string, string, string][
     ];
 }
 
-/** The painted Characters screen's pieces (cut from its mockup by tools/extract-screen-kit.py). */
-const KIT = new PieceAtlas(kitUrl, goldUrl, ROSTER_KIT);
-
 /**
  * The painted landscape Characters screen's layout, in its mockup's 2x pixels: each piece's box (the piece fills it),
  * the portrait's window, where the stat bars and the skills' text go, the demo's room, and the medallions' centres.
@@ -179,7 +172,7 @@ function rosterFits(bleed: number): RosterFits {
 }
 
 /** Whether landscape Characters is drawn from its painted pieces (once they've loaded). */
-const painted = () => KIT.ready() && kitReady();
+const painted = () => kitReady();
 
 /** A painted demo frame and its window, in a mockup's pixels. */
 export interface PaintedDemo {
@@ -876,12 +869,7 @@ export class RosterScreen {
             draw();
             ctx.restore();
         };
-        /** Draws piece `name` into a box of the mockup, with its glint every so often. */
-        const piece = (name: string, b: readonly number[], phase = 0) => {
-            KIT.draw(ctx, name, b[0], b[1], b[2], b[3]);
-            KIT.glint(ctx, name, b[0], b[1], b[2], b[3], t, phase, 7);
-        };
-        enter(ctx, 'bar', () => inFit(f.title, () => piece('title', MOCK.title, 0.2)));
+        enter(ctx, 'bar', () => ornateTitle(ctx, 'CHARACTERS', C.VIEW_W, t, false));
         enter(ctx, 'panels', () => inFit(f.left, () => this.paintedPortrait(fy, locked, t)), { dx: -22 });
         enter(ctx, 'panels', () => inFit(f.right, () => demoFrame(ctx, d)), { dx: 22 });
         enter(ctx, 'panels', () => inFit(f.mid, () => this.paintedInfo(fy, locked, t)), { dx: 0, dy: 10 });
