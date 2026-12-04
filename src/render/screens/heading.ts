@@ -12,7 +12,7 @@ export const featherReach = (wings = 1): number => (GAP + WING + REACH) * wings;
 
 /**
  * A screen's heading, centred on (cx, y), the middle of its letters, `size` high: the name in gold capitals (a dark
- * edge, a soft warm glow) with a feathered wing either side. `wings` below 1 draws the wings smaller and closer for a
+ * edge, a soft warm glow) with a feathered wing either side, and nothing behind them. `wings` below 1 draws the wings smaller and closer for a
  * long heading on a narrow screen; `maxW`, when given, scales the whole heading down to fit that width.
  */
 export function featherTitle(
@@ -35,15 +35,6 @@ export function featherTitle(
         ctx.translate(-cx, -y);
     }
     const s = size;
-    // A warm haze behind it all.
-    const haze = ctx.createRadialGradient(cx, y, 0, cx, y, half);
-    haze.addColorStop(0, 'rgba(255,170,70,0.16)');
-    haze.addColorStop(0.6, 'rgba(160,70,200,0.08)');
-    haze.addColorStop(1, 'rgba(160,70,200,0)');
-    ctx.fillStyle = haze;
-    ctx.beginPath();
-    ctx.ellipse(cx, y + s * 0.1, half, s * 1.1, 0, 0, Math.PI * 2);
-    ctx.fill();
     for (const dir of [-1, 1])
         featherWing(ctx, cx + dir * (tw / 2 + s * GAP * wings), y + s * 0.18, s * WING * wings, dir);
     letters(ctx, text, cx, y, s);
