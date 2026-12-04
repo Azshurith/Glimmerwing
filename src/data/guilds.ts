@@ -1,6 +1,7 @@
 // Guilds: the rules the game and the server share. A guild's level comes from the XP its members bring in (each
-// counted game, and the weekly quests), and it decides how many members the hall holds, how big the daily gift is
-// and which banner frames are open. The week (quests and the Guild War) runs from Monday 00:00 UTC.
+// counted game, and the weekly quests), and it decides how big the daily gift is and which banner frames are open;
+// how many members the hall holds comes from its Expansion skill (guild-skills.ts). The week (quests and the Guild
+// War) runs from Monday 00:00 UTC.
 import type { GuildBanner, GuildQuestDef } from '@/types';
 
 /** The highest guild level. */
@@ -18,11 +19,8 @@ export function guildLevel(xp: number): number {
     return l;
 }
 
-/** How many members a guild at `level` can hold. */
-export const guildCap = (level: number): number => Math.min(50, 20 + level * 3);
-
-/** The stardust each member's daily guild gift is worth at `level`. */
-export const guildGift = (level: number): number => 5 + level;
+/** The stardust each member's daily guild gift is worth at `level`, with `bloom` levels of Gift Bloom. */
+export const guildGift = (level: number, bloom = 0): number => 5 + level + bloom * 2;
 
 /** The XP a member's counted game brings their guild: a match won or lost (and its trophies), an Endless run. */
 export const GUILD_XP = { win: 120, loss: 30, perTrophy: 2, endlessPerMinute: 30 } as const;
@@ -38,7 +36,7 @@ export const GUILD_QUESTS: GuildQuestDef[] = [
 export const GUILD_PERKS = [
     { level: 1, name: 'Guild Hall', text: 'Chat, a notice board and a banner of your own.' },
     { level: 1, name: 'Daily Gift', text: 'Each member claims 5 stardust a day, +1 for every level.' },
-    { level: 2, name: 'Bigger Hall', text: 'Room for 3 more members with every level, up to 50.' },
+    { level: 1, name: 'Guild Skills', text: 'Cooperate with crests to grow the skills: room for up to 50 members.' },
     { level: 3, name: 'Laurel Frame', text: 'A laurel frame for the banner.' },
     { level: 5, name: 'Gilded Frame', text: 'A gilded frame for the banner.' },
     { level: 7, name: 'Crowned Frame', text: 'A crowned frame for the banner.' },

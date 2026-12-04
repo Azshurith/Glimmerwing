@@ -1,5 +1,5 @@
 // The guild screen (the `guild` phase), after the mockups: a column of pages down the left (a member's Home,
-// Members, Ranking, Quests, Benefits and Settings; a guildless player's Guild Home, Guild List, Create Guild and Join
+// Members, Skills, Ranking, Quests, Benefits and Settings; a guildless player's Guild Home, Guild List, Create Guild and Join
 // Requests; the banner builder's parts) and the page in the main panel, all drawn in code in the menus' look.
 // Each page is planned once as a list of parts, each with its box, its id (what a tap or Enter on it does, see
 // GuildBoard) and how it's drawn, so drawing, taps and the keyboard's focus all come from the same plan. Laid out in
@@ -18,7 +18,25 @@ import {
 import { drawTrophy } from '@/render/icons';
 import { ARCADE, SANS } from '@/render/theme';
 import { enter } from '@/render/transition';
-import type { GuildBanner, GuildMember, GuildSummary, GuildView, Layout } from '@/types';
+import type {
+    GuildBanner,
+    GuildMember,
+    GuildSkillCode,
+    GuildSkillState,
+    GuildSummary,
+    GuildView,
+    Layout,
+} from '@/types';
+import {
+    COOP_COST,
+    COOP_EXP,
+    GUILD_SKILLS,
+    guildSkill,
+    skillExpFor,
+    skillLevels,
+    skillOpen,
+} from '@/data/guild-skills';
+import type { GuildSkillDef } from '@/data/guild-skills';
 import { drawBanner, emblem } from './banner';
 import { roundRect } from './emblems';
 import { shine } from './kit';
@@ -89,11 +107,23 @@ function guildLayout(layout: Layout, h: number, bleed: number): GuildLayout {
     };
 }
 
-/** The page tabs' boxes: down the side panel in landscape, three by two across the top on a phone. */
+/**
+ * The page tabs' boxes: down the side panel in landscape (closer together when there are many), in two rows across
+ * the top on a phone (three to a row, or four for a member's seven pages).
+ */
 function navBoxes(L: GuildLayout, n: number): Box[] {
-    if (L.side) return Array.from({ length: n }, (_, i) => ({ x: 34, y: 44 + i * 140, w: L.side!.w - 68, h: 108 }));
-    const tw = (L.w - 2 * 16) / 3;
-    return Array.from({ length: n }, (_, i) => ({ x: (i % 3) * (tw + 16), y: Math.floor(i / 3) * 124, w: tw, h: 110 }));
+    if (L.side) {
+        const pitch = Math.min(140, (L.side.h - 60) / n);
+        return Array.from({ length: n }, (_, i) => ({ x: 34, y: 44 + i * pitch, w: L.side!.w - 68, h: pitch - 24 }));
+    }
+    const per = n > 6 ? 4 : 3,
+        tw = (L.w - (per - 1) * 16) / per;
+    return Array.from({ length: n }, (_, i) => ({
+        x: (i % per) * (tw + 16),
+        y: Math.floor(i / per) * 124,
+        w: tw,
+        h: 110,
+    }));
 }
 
 /** A box in design units, in view units (where taps land). */
@@ -248,6 +278,9 @@ function plan(L: GuildLayout, v: GuildView): Part[] {
             case 'members':
                 membersPage(parts, L, v);
                 break;
+            case 'skills':
+                skillsPage(parts, L, v);
+                break;
             case 'ranking':
             case 'list':
                 listPage(parts, L, v);
@@ -300,6 +333,14 @@ function plan(L: GuildLayout, v: GuildView): Part[] {
         });
     }
     if (v.menu) menuParts(parts, v);
+    if (v.skill && v.mine && v.page === 'skills') {
+        // While a skill's window is open, only it answers taps and the keyboard.
+        for (const p of parts) {
+            delete p.id;
+            p.focus = false;
+        }
+        skillWindow(parts, L, v);
+    }
     return parts;
 }
 
@@ -352,7 +393,7 @@ function homePage(parts: Part[], L: GuildLayout, v: GuildView): void {
         ['act:announce', 'Announce', 'horn', canNotice],
         ['act:chat', 'Guild Chat', 'chat', true],
         ['act:gift', g.giftClaimed ? 'Claimed ✓' : 'Guild Gifts', 'gift', !g.giftClaimed],
-        ['act:buffs', 'Guild Buffs', 'shield', true],
+        ['act:buffs', 'Guild Skills', 'shield', true],
     ];
     const cols = 4,
         gap = 24,
@@ -2156,7 +2197,28 @@ function navIcon(ctx: CanvasRenderingContext2D, label: string, x: number, y: num
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     const k = label.toUpperCase();
-    if (k.includes('HOME')) {
+    if (k.includes('SKILL')) {
+        // A little tree: a trunk splitting into two branches, a node at each end.
+        ctx.beginPath();
+        ctx.moveTo(-8, 0);
+        ctx.lineTo(-1, 0);
+        ctx.moveTo(-1, -7);
+        ctx.lineTo(-1, 7);
+        ctx.moveTo(-1, -7);
+        ctx.lineTo(6, -7);
+        ctx.moveTo(-1, 7);
+        ctx.lineTo(6, 7);
+        ctx.stroke();
+        for (const [px, py] of [
+            [-8, 0],
+            [7, -7],
+            [7, 7],
+        ]) {
+            ctx.beginPath();
+            ctx.arc(px, py, 3.2, 0, Math.PI * 2);
+            ctx.fill();
+        }
+    } else if (k.includes('HOME')) {
         ctx.beginPath();
         ctx.moveTo(-10, -1);
         ctx.lineTo(0, -10);
@@ -2429,4 +2491,437 @@ function questIcon(ctx: CanvasRenderingContext2D, code: string, x: number, y: nu
 /** Two crossed swords `s` across (the Guild War). */
 function swordsIcon(ctx: CanvasRenderingContext2D, x: number, y: number, s: number): void {
     emblem(ctx, 4, x, y, s, 0);
+}
+
+// ---- skills ----------------------------------------------------------------------------------------------------
+
+/** Each skill's picture, `s` across centred on (x, y). */
+function skillIcon(ctx: CanvasRenderingContext2D, code: GuildSkillCode, x: number, y: number, s: number): void {
+    switch (code) {
+        case 'expansion':
+            navIcon(ctx, 'MEMBERS', x, y, s * 0.9, '#ffd45c');
+            return;
+        case 'bloom':
+            actionIcon(ctx, 'gift', x, y, s);
+            return;
+        case 'glory':
+            emblem(ctx, 6, x, y, s * 1.05, 0);
+            return;
+        case 'hoard':
+            crestIcon(ctx, x, y, s * 0.95);
+            return;
+        case 'quests':
+            questIcon(ctx, 'wins', x, y, s * 0.85, false);
+            return;
+        case 'drums':
+            swordsIcon(ctx, x, y, s * 1.2);
+            return;
+        case 'golden':
+            emblem(ctx, 0, x, y, s * 1.1, 0);
+            return;
+    }
+}
+
+/** A guild crest, `s` across centred on (x, y): a gold shield with a star (the crests members spend). */
+function crestIcon(ctx: CanvasRenderingContext2D, x: number, y: number, s: number): void {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(s / 24, s / 24);
+    const g = ctx.createLinearGradient(0, -12, 0, 12);
+    g.addColorStop(0, '#fff4c0');
+    g.addColorStop(0.5, '#f2b53a');
+    g.addColorStop(1, '#a8600e');
+    ctx.beginPath();
+    ctx.moveTo(-10, -10);
+    ctx.lineTo(10, -10);
+    ctx.lineTo(10, 1);
+    ctx.quadraticCurveTo(9, 8, 0, 12);
+    ctx.quadraticCurveTo(-9, 8, -10, 1);
+    ctx.closePath();
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.strokeStyle = '#3a1a06';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    ctx.fillStyle = '#7a2e9a';
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+        const a = -Math.PI / 2 + (i * Math.PI) / 5,
+            r = i % 2 ? 2.4 : 5.6;
+        ctx.lineTo(Math.cos(a) * r, -1 + Math.sin(a) * r);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+}
+
+/** Where each skill's node sits on the skills page, and the strip of numbers over the tree. */
+function skillBoxes(L: GuildLayout): { strip: Box; nodes: Map<GuildSkillCode, Box> } {
+    const m = L.main,
+        tall = L.tall;
+    const strip = { x: m.x + 30, y: m.y + 26, w: m.w - 60, h: tall ? 96 : 92 };
+    const top = strip.y + strip.h + (tall ? 24 : 40),
+        bottom = m.y + m.h - 30;
+    const nodes = new Map<GuildSkillCode, Box>();
+    if (tall) {
+        // On a phone one node to a line, in the tree's order (left to right, top to bottom).
+        const order = [...GUILD_SKILLS].sort((a, b) => a.col - b.col || a.row - b.row);
+        const pitch = (bottom - top) / order.length,
+            h = Math.min(210, pitch - 18);
+        order.forEach((s, i) => nodes.set(s.code, { x: m.x + 30, y: top + i * pitch, w: m.w - 60, h }));
+    } else {
+        // In landscape the tree as it grows: three columns, four rows, joined by elbowed lines.
+        const cols = 3,
+            gapX = Math.min(160, m.w * 0.07),
+            w = (m.w - 60 - gapX * (cols - 1)) / cols,
+            pitch = (bottom - top) / 4,
+            h = Math.min(210, pitch - 30);
+        for (const s of GUILD_SKILLS)
+            nodes.set(s.code, {
+                x: m.x + 30 + s.col * (w + gapX),
+                y: top + s.row * pitch + (pitch - h) / 2,
+                w,
+                h,
+            });
+    }
+    return { strip, nodes };
+}
+
+/** The skills page: crests, focus and today's cooperations along the top, then the skill tree (a list on a phone). */
+function skillsPage(parts: Part[], L: GuildLayout, v: GuildView): void {
+    const g = v.mine!,
+        tall = L.tall;
+    const { strip, nodes } = skillBoxes(L);
+    const levels = skillLevels(g.skills);
+    const focusDef = g.focus ? guildSkill(g.focus) : undefined;
+    parts.push({
+        draw: ctx => {
+            ctx.fillStyle = 'rgba(12,4,28,0.6)';
+            roundRect(ctx, strip.x, strip.y, strip.w, strip.h, strip.h / 2);
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(214,170,255,0.45)';
+            ctx.lineWidth = 3;
+            ctx.stroke();
+            const cy = strip.y + strip.h / 2,
+                size = strip.h * (tall ? 0.34 : 0.4);
+            crestIcon(ctx, strip.x + strip.h * 0.6, cy, strip.h * 0.62);
+            text(
+                ctx,
+                `${g.crests.toLocaleString('en-US')} CRESTS`,
+                strip.x + strip.h * 1.1,
+                cy + size * 0.36,
+                size,
+                '#ffe27a',
+                'left',
+                strip.w * 0.3,
+                900,
+            );
+            text(
+                ctx,
+                focusDef ? `FOCUS · ${focusDef.name.toUpperCase()}` : 'NO FOCUS YET',
+                strip.x + strip.w / 2,
+                cy + size * 0.36,
+                size,
+                focusDef ? '#ffb0d8' : 'rgba(239,230,255,0.7)',
+                'center',
+                strip.w * 0.36,
+                900,
+            );
+            text(
+                ctx,
+                `COOPERATION ${g.coopUsed}/${g.coopMax}`,
+                strip.x + strip.w - strip.h * 0.5,
+                cy + size * 0.36,
+                size,
+                g.coopUsed >= g.coopMax ? '#ff9db0' : '#c8f55a',
+                'right',
+                strip.w * 0.3,
+                900,
+            );
+        },
+    });
+    // The lines between them (landscape): from each skill's right edge to the left edge of what it opens.
+    if (!tall)
+        parts.push({
+            draw: ctx => {
+                for (const s of GUILD_SKILLS)
+                    for (const n of s.needs) {
+                        const a = nodes.get(n.code)!,
+                            b = nodes.get(s.code)!;
+                        const x0 = a.x + a.w,
+                            y0 = a.y + a.h / 2,
+                            x1 = b.x,
+                            y1 = b.y + b.h / 2,
+                            xm = (x0 + x1) / 2;
+                        const lit = levels[n.code] >= n.level;
+                        ctx.strokeStyle = lit ? 'rgba(255,212,92,0.85)' : 'rgba(214,170,255,0.35)';
+                        ctx.lineWidth = lit ? 5 : 4;
+                        ctx.beginPath();
+                        ctx.moveTo(x0, y0);
+                        ctx.lineTo(xm, y0);
+                        ctx.lineTo(xm, y1);
+                        ctx.lineTo(x1, y1);
+                        ctx.stroke();
+                    }
+            },
+        });
+    for (const s of GUILD_SKILLS) {
+        const b = nodes.get(s.code)!;
+        parts.push({
+            id: `skill:${s.code}`,
+            box: b,
+            focus: true,
+            draw: (ctx, t, on) => skillNode(ctx, b, s, g.skills, g.focus === s.code, skillOpen(s, levels), on, t, tall),
+        });
+    }
+}
+
+/** A skill's node: its picture in a ring with its level, its name, and a bar to the next level (dim while locked). */
+function skillNode(
+    ctx: CanvasRenderingContext2D,
+    b: Box,
+    s: GuildSkillDef,
+    states: GuildSkillState[],
+    focus: boolean,
+    open: boolean,
+    on: boolean,
+    t: number,
+    tall: boolean,
+): void {
+    const st = states.find(x => x.code === s.code);
+    const level = st?.level ?? 0,
+        exp = st?.exp ?? 0,
+        max = level >= s.max;
+    ctx.save();
+    if (!open) ctx.globalAlpha = 0.55;
+    if (on) {
+        ctx.strokeStyle = 'rgba(255,214,255,0.9)';
+        ctx.lineWidth = 8;
+        roundRect(ctx, b.x - 8, b.y - 8, b.w + 16, b.h + 16, 30);
+        ctx.stroke();
+    }
+    glassPanel(ctx, b.x, b.y, b.w, b.h, 22);
+    const trace = () => roundRect(ctx, b.x, b.y, b.w, b.h, 22);
+    trace();
+    ctx.strokeStyle = focus ? goldGradient(ctx, b.y, b.y + b.h) : 'rgba(214,170,255,0.55)';
+    ctx.lineWidth = focus ? 5 : 3;
+    ctx.stroke();
+    if (focus) shine(ctx, trace, b.x, b.y, b.w, b.h, t, b.y * 0.01, 6);
+    // The picture in a ring, its level on a plate under it.
+    const r = b.h * 0.36,
+        cx = b.x + b.h * 0.5,
+        cy = b.y + b.h * 0.46;
+    ctx.fillStyle = '#1a0b36';
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = goldGradient(ctx, cy - r, cy + r);
+    ctx.lineWidth = r * 0.12;
+    ctx.stroke();
+    skillIcon(ctx, s.code, cx, cy, r * 1.15);
+    pill(ctx, { x: cx - r * 0.95, y: cy + r * 0.62, w: r * 1.9, h: r * 0.62 }, `Lv. ${level}`);
+    if (!open) drawPadlock(ctx, cx + r * 0.8, cy - r * 0.7, r * 0.55);
+    // The name, and the bar to the next level.
+    const tx = b.x + b.h * 1.0,
+        tw = b.x + b.w - 24 - tx;
+    text(ctx, s.name, tx, b.y + b.h * 0.38, b.h * (tall ? 0.24 : 0.2), focus ? '#ffe27a' : '#ffffff', 'left', tw, 900);
+    const k = max ? 1 : exp / skillExpFor(s, level);
+    progress(
+        ctx,
+        { x: tx, y: b.y + b.h * 0.52, w: tw, h: b.h * 0.2 },
+        k,
+        max ? 'MAX' : `${Math.floor(k * 1000) / 10}%`,
+    );
+    if (!open) {
+        // One or two skills it waits on by name; more than that, in a word.
+        const need =
+            s.needs.length > 2
+                ? 'the skills before it'
+                : s.needs.map(n => `${guildSkill(n.code)!.name} Lv. ${n.level}`).join(', ');
+        text(ctx, `Needs ${need}`, tx, b.y + b.h * 0.9, b.h * 0.14, '#ffb0d8', 'left', tw, 700);
+    } else
+        text(
+            ctx,
+            `${s.label}: ${s.value(level)}`,
+            tx,
+            b.y + b.h * 0.9,
+            b.h * 0.14,
+            'rgba(239,230,255,0.85)',
+            'left',
+            tw,
+            700,
+        );
+    ctx.restore();
+    // FOCUS on a ribbon over its top right corner.
+    if (focus) {
+        const rw = Math.min(200, b.w * 0.34),
+            rb = { x: b.x + b.w - rw - 20, y: b.y - 22, w: rw, h: 44 };
+        const g = ctx.createLinearGradient(0, rb.y, 0, rb.y + rb.h);
+        g.addColorStop(0, '#ffe9a0');
+        g.addColorStop(1, '#d88a10');
+        ctx.fillStyle = g;
+        roundRect(ctx, rb.x, rb.y, rb.w, rb.h, 10);
+        ctx.fill();
+        ctx.strokeStyle = '#3a1a06';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        text(ctx, 'FOCUS', rb.x + rb.w / 2, rb.y + rb.h * 0.7, rb.h * 0.55, '#2a0f04', 'center', rb.w - 16, 900);
+    }
+}
+
+/**
+ * The window over the skills page for skill `v.skill`: its name (and FOCUS), picture and what it does; its level;
+ * what this level and the next give; the EXP to the next and today's cooperations; and Close and Cooperate (or, for
+ * the leader and officers while it isn't the focus, Make Focus). Holding Cooperate keeps cooperating.
+ */
+function skillWindow(parts: Part[], L: GuildLayout, v: GuildView): void {
+    const g = v.mine!,
+        code = v.skill!,
+        s = guildSkill(code)!,
+        tall = L.tall,
+        m = L.main;
+    const levels = skillLevels(g.skills),
+        st = g.skills.find(x => x.code === code);
+    const level = st?.level ?? 0,
+        exp = st?.exp ?? 0,
+        max = level >= s.max,
+        open = skillOpen(s, levels),
+        focus = g.focus === code,
+        lead = g.role !== 'member';
+    const w = tall ? m.w - 40 : Math.min(1200, m.w - 80),
+        h = tall ? Math.min(m.h - 40, 1320) : Math.min(m.h - 40, 1180);
+    const b = { x: m.x + (m.w - w) / 2, y: m.y + (m.h - h) / 2, w, h };
+    // A shade over the page (a tap on it closes the window), then the window.
+    parts.push({
+        id: 'skill:close',
+        box: { x: -10000, y: -10000, w: 30000, h: 30000 },
+        draw: ctx => {
+            ctx.fillStyle = 'rgba(8,2,20,0.6)';
+            ctx.fillRect(m.x - 40, m.y - 40, m.w + 80, m.h + 80);
+        },
+    });
+    const cx = b.x + b.w / 2,
+        pad = 50,
+        k = tall ? 1 : 0.92;
+    parts.push({
+        id: 'skill:window',
+        box: b,
+        draw: (ctx, t) => {
+            frame(ctx, b, 30, t, 0.8);
+            text(ctx, s.name, cx, b.y + 90 * k, 64 * k, '#ffe27a', 'center', b.w - 300, 900);
+            if (focus) {
+                const fb = { x: b.x + pad, y: b.y + 40, w: 190, h: 52 };
+                pill(ctx, fb, 'FOCUS');
+            }
+            // The picture.
+            const r = 80 * k,
+                iy = b.y + 210 * k;
+            ctx.fillStyle = '#1a0b36';
+            ctx.beginPath();
+            ctx.arc(cx, iy, r, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = goldGradient(ctx, iy - r, iy + r);
+            ctx.lineWidth = 8;
+            ctx.stroke();
+            skillIcon(ctx, code, cx, iy, r * 1.2);
+            // What it does, and its level.
+            const band = { x: b.x + pad, y: iy + r + 30 * k, w: b.w - 2 * pad, h: 80 * k };
+            ctx.fillStyle = 'rgba(12,4,28,0.55)';
+            roundRect(ctx, band.x, band.y, band.w, band.h, 18);
+            ctx.fill();
+            text(ctx, s.blurb, cx, band.y + band.h * 0.62, band.h * 0.4, '#ffffff', 'center', band.w - 40, 700);
+            const lb = { x: b.x + pad + 40, y: band.y + band.h + 30 * k, w: b.w - 2 * pad - 80, h: 52 * k };
+            progress(ctx, lb, level / s.max, `Lv. ${level} / ${s.max}`);
+            // This level and the next.
+            const eff = { x: b.x + pad, y: lb.y + lb.h + 34 * k, w: b.w - 2 * pad, h: 190 * k };
+            ctx.fillStyle = 'rgba(12,4,28,0.55)';
+            roundRect(ctx, eff.x, eff.y, eff.w, eff.h, 18);
+            ctx.fill();
+            const r1 = eff.y + eff.h * 0.34,
+                r2 = eff.y + eff.h * 0.78,
+                fs = 40 * k;
+            text(ctx, 'Level Effect', eff.x + 30, r1, fs, '#ffffff', 'left', eff.w * 0.4, 800);
+            text(ctx, s.label, eff.x + 30, r2, fs * 0.9, 'rgba(239,230,255,0.85)', 'left', eff.w * 0.36, 700);
+            const c1 = eff.x + eff.w * 0.6,
+                c2 = eff.x + eff.w - 30;
+            text(ctx, `Lv. ${level}`, c1, r1, fs, '#ffffff', 'right', eff.w * 0.2, 800);
+            text(ctx, s.value(level), c1, r2, fs, '#ffffff', 'right', eff.w * 0.22, 800);
+            if (!max) {
+                text(ctx, `Lv. ${level + 1}`, c2, r1, fs, '#ffe27a', 'right', eff.w * 0.2, 900);
+                text(ctx, s.value(level + 1), c2, r2, fs, '#ffe27a', 'right', eff.w * 0.22, 900);
+                for (const yy of [r1, r2]) {
+                    ctx.fillStyle = '#ffc93c';
+                    ctx.beginPath();
+                    ctx.moveTo(c1 + 40, yy - fs * 0.62);
+                    ctx.lineTo(c1 + 70, yy - fs * 0.32);
+                    ctx.lineTo(c1 + 40, yy - fs * 0.02);
+                    ctx.closePath();
+                    ctx.fill();
+                }
+            } else text(ctx, 'MAX', c2, r1, fs, '#ffe27a', 'right', eff.w * 0.2, 900);
+            // The EXP to the next level, today's cooperations, and what one costs.
+            const xb = { x: b.x + pad + 40, y: eff.y + eff.h + 40 * k, w: b.w - 2 * pad - 80, h: 52 * k };
+            const need = skillExpFor(s, level);
+            progress(
+                ctx,
+                xb,
+                max ? 1 : exp / need,
+                max ? 'MAX' : `${exp.toLocaleString('en-US')} / ${need.toLocaleString('en-US')} EXP`,
+            );
+            const ly = xb.y + xb.h + 56 * k;
+            let line: string, hint: string;
+            if (!open) {
+                line = `Opens with ${s.needs.map(n => `${guildSkill(n.code)!.name} Lv. ${n.level}`).join(' and ')}`;
+                hint = 'Cooperate on the skills before it first';
+            } else if (max) {
+                line = 'This skill is at its highest level';
+                hint = 'Choose another focus for the guild';
+            } else if (!focus) {
+                line = 'Only the guild’s focus can be cooperated on';
+                hint = lead ? 'Make it the focus to grow it' : 'Ask your leader or an officer to make it the focus';
+            } else {
+                line = `Cooperation ${g.coopUsed}/${g.coopMax} today · ${COOP_COST} crests for ${COOP_EXP} EXP`;
+                hint = v.touch
+                    ? 'Hold the button to cooperate again and again'
+                    : 'Hold the button (or press Enter again)';
+            }
+            text(ctx, line, cx, ly, 38 * k, '#ffffff', 'center', b.w - 2 * pad, 800);
+            text(ctx, hint, cx, ly + 50 * k, 32 * k, '#ffd45c', 'center', b.w - 2 * pad, 700);
+        },
+    });
+    // The buttons.
+    const bh = 110 * k,
+        by = b.y + b.h - bh - 40,
+        bw = (b.w - 2 * pad - 40) / 2;
+    const close = { x: b.x + pad, y: by, w: bw, h: bh },
+        act = { x: b.x + pad + bw + 40, y: by, w: bw, h: bh };
+    parts.push({
+        id: 'skill:back',
+        box: close,
+        focus: true,
+        draw: (ctx, t, on) => button(ctx, close, 'CLOSE', false, on, t),
+    });
+    const canCoop = open && focus && !max && g.coopUsed < g.coopMax && g.crests >= COOP_COST;
+    if (!focus && lead && open && !max)
+        parts.push({
+            id: 'skill:focus',
+            box: act,
+            focus: true,
+            draw: (ctx, t, on) => button(ctx, act, 'MAKE FOCUS', true, on, t),
+        });
+    else
+        parts.push({
+            id: 'skill:coop',
+            box: act,
+            focus: true,
+            draw: (ctx, t, on) => {
+                button(ctx, act, `COOPERATE  ✦${COOP_COST}`, canCoop, on || v.holding, t, !canCoop);
+                if (v.holding) {
+                    ctx.strokeStyle = 'rgba(255,255,236,0.9)';
+                    ctx.lineWidth = 6;
+                    roundRect(ctx, act.x - 4, act.y - 4, act.w + 8, act.h + 8, (act.h + 8) / 2);
+                    ctx.stroke();
+                }
+            },
+        });
 }

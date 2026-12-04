@@ -8,6 +8,7 @@ import type { DataSource, Repository } from 'typeorm';
 import type { Catalog } from './catalog';
 import { fromJson } from './database/entities/columns';
 import { GUILD_XP } from '@/data/guilds';
+import { CRESTS, boosted, skillLevels } from '@/data/guild-skills';
 import { ChatRow } from './database/entities/chat';
 import { EndlessRun } from './database/entities/endless-run';
 import { MatchRow } from './database/entities/match';
@@ -19,6 +20,7 @@ import type {
     ChatMessage,
     PlayerLook,
     EndlessRank,
+    GuildSkillCode,
     HistoryEntry,
     LeaderEntry,
     Progress,
@@ -241,18 +243,39 @@ export class Store {
             replayId: m.replayId ?? null,
         });
         const xp = m.won ? GUILD_XP.win + GUILD_XP.perTrophy * Math.max(0, m.trophyDelta) : GUILD_XP.loss;
-        await this.creditGuild(id, xp);
+        await this.creditGuild(id, xp, m.won ? CRESTS.win : CRESTS.loss);
     }
 
-    /** Add `xp` to the guild player `id` is in (if any), and to what they've brought it. */
-    async creditGuild(id: number, xp: number): Promise<void> {
-        if (xp <= 0) return;
-        await this.rows(
-            `UPDATE guilds g JOIN guilds_members m ON m.guild_id = g.id AND m.deleted_at IS NULL
-             SET g.xp = g.xp + ?, m.contributed = m.contributed + ?
-             WHERE m.player_id = ? AND g.deleted_at IS NULL`,
-            [xp, xp, id],
+    /**
+     * Add `xp` to the guild player `id` is in (if any) and to what they've brought it, and `crests` to the player:
+     * more of each with the guild's Shared Glory and Crest Hoard. A player in no guild earns neither.
+     */
+    async creditGuild(id: number, xp: number, crests: number): Promise<void> {
+        const [m] = await this.rows<{ guild_id: number }>(
+            `SELECT m.guild_id FROM guilds_members m JOIN guilds g ON g.id = m.guild_id AND g.deleted_at IS NULL
+             WHERE m.player_id = ? AND m.deleted_at IS NULL`,
+            [id],
         );
+        if (!m) return;
+        const gid = Number(m.guild_id);
+        const levels = skillLevels(
+            (
+                await this.rows<{ code: GuildSkillCode; level: number }>(
+                    'SELECT code, level FROM guilds_skills WHERE guild_id = ? AND deleted_at IS NULL',
+                    [gid],
+                )
+            ).map(s => ({ code: s.code, level: Number(s.level), exp: 0 })),
+        );
+        const gain = boosted(xp, 5, levels.glory),
+            earned = boosted(crests, 10, levels.hoard);
+        if (gain > 0)
+            await this.rows(
+                `UPDATE guilds g JOIN guilds_members m ON m.guild_id = g.id AND m.deleted_at IS NULL
+                 SET g.xp = g.xp + ?, m.contributed = m.contributed + ?
+                 WHERE m.player_id = ? AND g.id = ?`,
+                [gain, gain, id, gid],
+            );
+        if (earned > 0) await this.rows('UPDATE players SET crests = crests + ? WHERE id = ?', [earned, id]);
     }
 
     /** The player's latest matches, newest first. */
@@ -336,7 +359,12 @@ export class Store {
             bestChain: r.bestChain,
             replayId: r.replayId ?? null,
         });
-        await this.creditGuild(id, Math.floor((r.seconds / 60) * GUILD_XP.endlessPerMinute));
+        const minutes = Math.floor(r.seconds / 60);
+        await this.creditGuild(
+            id,
+            Math.floor((r.seconds / 60) * GUILD_XP.endlessPerMinute),
+            Math.min(CRESTS.endlessMax, minutes * CRESTS.endlessPerMinute),
+        );
         return this.endlessRank(id);
     }
 
