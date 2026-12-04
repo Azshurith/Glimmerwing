@@ -1378,7 +1378,6 @@ function tileIcon(ctx: CanvasRenderingContext2D, kind: string, x: number, y: num
     ctx.restore();
 }
 
-
 /** A sprig of laurel, `s` tall, curving out `dir` (−1 left, 1 right) from (x, y): a stem with leaves. */
 function laurel(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, dir: number, color = '#ffd45c'): void {
     // An arc round a centre on the far side, so the sprig cups the text it frames.

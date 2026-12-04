@@ -48,7 +48,8 @@ export function featherTitle(
     ctx.ellipse(cx, y + s * 0.1, half, s * 1.1, 0, 0, Math.PI * 2);
     ctx.fill();
     flourish(ctx, cx, y + s * 0.7, half, s, wings, t);
-    for (const dir of [-1, 1]) featherWing(ctx, cx + dir * (tw / 2 + s * GAP * wings), y + s * 0.22, s * WING * wings, dir);
+    for (const dir of [-1, 1])
+        featherWing(ctx, cx + dir * (tw / 2 + s * GAP * wings), y + s * 0.22, s * WING * wings, dir);
     letters(ctx, text, cx, y, s);
     ctx.restore();
 }
