@@ -4,9 +4,9 @@
 import { TITLE } from '@/render/theme';
 
 /** The heading's proportions, in sizes (its letters' height): the gap to the wings, each wing's span and the rule's reach past them. */
-const GAP = 0.32,
-    WING = 1.45,
-    REACH = 0.55;
+const GAP = 0.3,
+    WING = 1.55,
+    REACH = 0.5;
 
 /** How far the heading reaches either side of its middle, in units of `size`, beyond half its text's width. */
 export const featherReach = (wings = 1): number => (GAP + WING + REACH) * wings;
@@ -47,9 +47,9 @@ export function featherTitle(
     ctx.beginPath();
     ctx.ellipse(cx, y + s * 0.1, half, s * 1.1, 0, 0, Math.PI * 2);
     ctx.fill();
-    flourish(ctx, cx, y + s * 0.7, half, s, wings, t);
+    flourish(ctx, cx, y + s * 0.62, half, s, wings, t);
     for (const dir of [-1, 1])
-        featherWing(ctx, cx + dir * (tw / 2 + s * GAP * wings), y + s * 0.22, s * WING * wings, dir);
+        featherWing(ctx, cx + dir * (tw / 2 + s * GAP * wings), y + s * 0.18, s * WING * wings, dir);
     letters(ctx, text, cx, y, s);
     ctx.restore();
 }
@@ -92,64 +92,68 @@ function letters(ctx: CanvasRenderingContext2D, text: string, cx: number, y: num
     ctx.restore();
 }
 
-/** The gold gradient for a wing whose feathers run from `y0` to `y1`. */
-function wingGold(ctx: CanvasRenderingContext2D, y0: number, y1: number): CanvasGradient {
-    const g = ctx.createLinearGradient(0, y0, 0, y1);
-    g.addColorStop(0, '#fffbe2');
-    g.addColorStop(0.35, '#ffd860');
-    g.addColorStop(0.75, '#e89422');
-    g.addColorStop(1, '#a4520c');
-    return g;
-}
-
 /**
- * A feathered wing rising from its root at (x, y) and spreading `dir` (−1 left, 1 right), `span` across: a curved
- * leading edge over three long feathers fanning down and out, each edged dark with a bright vein.
+ * A gold wing spreading `dir` (−1 left, 1 right) from its root at (x, y), `span` across: one bird's wing in
+ * silhouette, its leading edge arching up and out to a raised tip, four rounded feathers fanning down its trailing
+ * edge, each parted from the next by a dark line, a bright edge along its top and a dark outline round it all.
  */
 function featherWing(ctx: CanvasRenderingContext2D, x: number, y: number, span: number, dir: number): void {
     ctx.save();
     ctx.translate(x, y);
-    ctx.scale(dir, 1);
-    const L = span;
-    /** Traces one feather: from the root, swelling out and bending up to a pointed tip (tx, ty). */
-    const feather = (tx: number, ty: number, w: number) => {
+    // Raised a little, so it sweeps up away from the name.
+    ctx.rotate(dir * -0.16);
+    ctx.scale(dir * span, span);
+    // The outline, in units of the span: up the leading edge to the tip, then back along the feathers' rounded ends.
+    const outline = () => {
         ctx.beginPath();
-        ctx.moveTo(0, 0);
-        ctx.bezierCurveTo(tx * 0.25, -w * 0.9, tx * 0.65, ty - w * 0.9, tx, ty);
-        ctx.bezierCurveTo(tx * 0.75, ty + w * 0.55, tx * 0.35, w * 0.6, 0, 0);
+        ctx.moveTo(0, 0.06);
+        ctx.bezierCurveTo(0.18, -0.26, 0.6, -0.5, 1, -0.5);
+        ctx.quadraticCurveTo(0.98, -0.36, 0.78, -0.33);
+        ctx.quadraticCurveTo(0.9, -0.2, 0.76, -0.13);
+        ctx.quadraticCurveTo(0.8, 0.01, 0.58, 0.02);
+        ctx.quadraticCurveTo(0.58, 0.14, 0.36, 0.12);
+        ctx.quadraticCurveTo(0.2, 0.16, 0, 0.06);
         ctx.closePath();
     };
-    // Lowest and shortest first, so the upper ones lie over them; the top one is the leading edge.
-    const feathers: [number, number, number][] = [
-        [L * 0.62, -L * 0.04, L * 0.16],
-        [L * 0.82, -L * 0.24, L * 0.18],
-        [L * 0.98, -L * 0.48, L * 0.2],
-        [L * 0.9, -L * 0.72, L * 0.17],
-    ];
-    const gold = wingGold(ctx, -L * 0.75, L * 0.15);
-    for (const [tx, ty, w] of feathers) {
-        feather(tx, ty, w);
-        ctx.strokeStyle = '#3a1406';
-        ctx.lineWidth = Math.max(0.6, L * 0.07);
-        ctx.lineJoin = 'round';
-        ctx.stroke();
-        ctx.fillStyle = gold;
-        ctx.fill();
-        // A bright vein down its middle.
-        ctx.strokeStyle = 'rgba(255,252,225,0.75)';
-        ctx.lineWidth = Math.max(0.3, L * 0.022);
+    const px = 1 / span;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    // A dark edge and a soft warm glow, then the gold.
+    ctx.save();
+    ctx.shadowColor = 'rgba(255,170,60,0.5)';
+    ctx.shadowBlur = span * 0.25;
+    outline();
+    ctx.strokeStyle = '#3a1406';
+    ctx.lineWidth = 3.2 * px;
+    ctx.stroke();
+    ctx.restore();
+    const g = ctx.createLinearGradient(0, -0.5, 0, 0.16);
+    g.addColorStop(0, '#fffbe2');
+    g.addColorStop(0.3, '#ffe07a');
+    g.addColorStop(0.65, '#f2a428');
+    g.addColorStop(1, '#a8520c');
+    outline();
+    ctx.fillStyle = g;
+    ctx.fill();
+    // The partings between the feathers, from each notch back toward the root.
+    ctx.strokeStyle = 'rgba(110,46,8,0.85)';
+    ctx.lineWidth = 1.4 * px;
+    for (const [nx, ny] of [
+        [0.78, -0.33],
+        [0.76, -0.13],
+        [0.58, 0.02],
+    ]) {
         ctx.beginPath();
-        ctx.moveTo(L * 0.08, ty * 0.1);
-        ctx.quadraticCurveTo(tx * 0.55, ty * 0.55 - w * 0.35, tx * 0.9, ty * 0.96);
+        ctx.moveTo(nx, ny);
+        ctx.quadraticCurveTo(nx * 0.55, ny * 0.6 - 0.04, nx * 0.25, ny * 0.3 - 0.02);
         ctx.stroke();
     }
-    // The root: a little gold bud the feathers grow from.
-    ctx.fillStyle = wingGold(ctx, -L * 0.12, L * 0.12);
+    // Light along the leading edge.
+    ctx.strokeStyle = 'rgba(255,255,236,0.85)';
+    ctx.lineWidth = 1.6 * px;
     ctx.beginPath();
-    ctx.ellipse(L * 0.04, -L * 0.02, L * 0.11, L * 0.08, -0.4, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = '#3a1406';
-    ctx.lineWidth = Math.max(0.4, L * 0.035);
+    ctx.moveTo(0.06, -0.02);
+    ctx.bezierCurveTo(0.22, -0.26, 0.6, -0.44, 0.94, -0.46);
     ctx.stroke();
     ctx.restore();
 }
@@ -167,8 +171,8 @@ function flourish(
     wings: number,
     t: number,
 ): void {
-    const th = s * 0.09,
-        lift = s * 0.32 * wings;
+    const th = s * 0.065,
+        lift = s * 0.22 * wings;
     ctx.save();
     const g = ctx.createLinearGradient(0, y - lift, 0, y + th);
     g.addColorStop(0, '#fff3c0');
@@ -217,13 +221,13 @@ function flourish(
         ctx.quadraticCurveTo(cx - rx * k, y - ry * k, cx, y - ry);
         ctx.closePath();
     };
-    star(s * 0.36, s * 0.58, 0.18);
+    star(s * 0.3, s * 0.44, 0.18);
     ctx.strokeStyle = '#3a1406';
     ctx.lineWidth = Math.max(0.5, s * 0.05);
     ctx.stroke();
     ctx.fillStyle = g;
     ctx.fill();
-    star(s * 0.14, s * 0.24 * pulse, 0.2);
+    star(s * 0.12, s * 0.19 * pulse, 0.2);
     ctx.fillStyle = '#fffbe6';
     ctx.fill();
     ctx.restore();

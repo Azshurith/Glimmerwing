@@ -75,7 +75,7 @@ export interface RankingLayout {
 
 /**
  * The screen laid out for a view `h` tall (a phone's) or widened by `bleed` (landscape). Without `withTabs` (the
- * Friends screen) the main panel takes the whole room: the full height on a phone, the middle of a landscape screen.
+ * Friends screen) the main panel takes the whole room, edge to edge.
  */
 export function rankingLayout(layout: Layout, h: number, bleed: number, withTabs = true): RankingLayout {
     const tall = layout === 'tall';
@@ -89,8 +89,7 @@ export function rankingLayout(layout: Layout, h: number, bleed: number, withTabs
         main: Box;
     if (!withTabs) {
         tabs = [];
-        const mw = tall ? w : Math.min(w, 2300);
-        main = { x: (w - mw) / 2, y: 0, w: mw, h: hh };
+        main = { x: 0, y: 0, w, h: hh };
     } else if (tall) {
         // Two rows of two tabs across the top, the main panel under them.
         const tw = (w - 30) / 2;

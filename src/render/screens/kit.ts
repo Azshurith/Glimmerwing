@@ -188,8 +188,12 @@ export function shine(
         grad.addColorStop(1, 'rgba(255,240,200,0)');
         return grad;
     };
-    // The border's light, sized to the shape so it reads the same in view units and in a mockup's pixels.
-    const lw = Math.max(0.6, Math.min(w, h) * 0.05);
+    // The border's light, sized to the shape so it reads the same in view units and in a mockup's pixels, but never
+    // thicker than about a view unit and a half on screen, however big the panel (a whole screen's, say).
+    const m = ctx.getTransform(),
+        k = Math.hypot(m.a, m.b) || 1,
+        most = (1.5 * ctx.canvas.height) / 320 / k;
+    const lw = Math.min(Math.max(0.6, Math.min(w, h) * 0.05), most);
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.lineJoin = 'round';
