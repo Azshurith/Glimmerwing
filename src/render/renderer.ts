@@ -78,9 +78,11 @@ export class Renderer {
     /** The map select cards' scenery, each drawn into its own canvas (see mapSelect). */
     private mapCards: HTMLCanvasElement[] = [];
     private mapFrame = 0;
-    /** The lobby's mode picker tiles' scenery, each drawn into its own canvas (see lobby), and a frame count. */
-    private modeTiles: { c: HTMLCanvasElement; map: string; at: number }[] = [];
-    private tileFrame = 0;
+    /**
+     * The lobby's mode picker cards' scenery, each a still picture in its own canvas (see lobby): how many times
+     * it's been painted, and when it was found whole (-1 while still filling in).
+     */
+    private modeTiles: { c: HTMLCanvasElement; map: string; tries: number; done: number }[] = [];
     private profileScreen: ProfileScreen;
     private rankingScreen: RankingScreen;
     private friendsScreen: FriendsScreen;
@@ -726,9 +728,8 @@ export class Renderer {
     lobby(v: LobbyView, time: number): void {
         const ctx = this.ctx;
         this.scenery.budget = 6;
-        this.tileFrame++;
         let tile = 0,
-            refreshed = false;
+            painted = false;
         const live = (map: string, x: number, y: number, w: number, h: number) => {
             ctx.save();
             ctx.beginPath();
@@ -739,34 +740,43 @@ export class Renderer {
             ctx.restore();
         };
         this.lobbyScreen.draw(v, time, this.layout, this.viewH, this.viewX, live, (map, x, y, w, h) => {
-            // The mode picker's tiles: each its map's scenery drawn into a canvas of its own at a reduced scale,
-            // one tile's picture brought up to date a frame (the stalest one, every few frames at most), then
-            // copied in every frame. Five live sceneries a frame made the picker crawl.
+            // The mode picker's cards: each its map's scenery as a still picture, a little taller than the card's
+            // window on it, painted into a canvas of its own (one card a frame, again until nothing in it is left
+            // waiting for paint) and then kept; the window drifts slowly up and down it. Still pictures never
+            // flicker, and cost only a copy a frame once painted.
             const i = tile++;
             const px = ctx.getTransform().a;
-            const k = 0.62;
+            const k = 0.75,
+                tallBy = 1.5;
             const cw = Math.max(1, Math.round(w * px * k)),
-                ch = Math.max(1, Math.round(h * px * k));
+                ch = Math.max(1, Math.round(h * tallBy * px * k));
             let s = this.modeTiles[i] as (typeof this.modeTiles)[number] | undefined;
             if (s?.map !== map || s.c.width !== cw || s.c.height !== ch) {
                 const c = document.createElement('canvas');
                 c.width = cw;
                 c.height = ch;
-                s = { c, map, at: -1 };
+                s = { c, map, tries: 0, done: -1 };
                 this.modeTiles[i] = s;
             }
-            // New pictures go first, one a frame so opening the picker never stalls; then each in its turn.
-            const anyNew = this.modeTiles.some(o => o.at < 0);
-            if (!refreshed && (anyNew ? s.at < 0 : this.tileFrame % this.modeTiles.length === i)) {
-                refreshed = true;
+            if (s.done < 0 && !painted) {
+                painted = true;
                 const oc = s.c.getContext('2d')!;
                 oc.setTransform(px * k, 0, 0, px * k, 0, 0);
                 this.scenery.patient = true;
-                this.scenery.draw(oc, 4242, time * 1.2, time, w, h, mapById(map) ?? undefined);
+                // The same moment every time, so each repaint only adds what was missing.
+                this.scenery.draw(oc, 4242, 6, 0, w, h * tallBy, mapById(map) ?? undefined);
                 this.scenery.patient = false;
-                s.at = time;
+                s.tries++;
+                if (this.scenery.missed === 0 || s.tries >= 40) s.done = time;
             }
-            if (s.at >= 0) ctx.drawImage(s.c, x, y, w, h);
+            if (s.done < 0) return;
+            // Faded in once whole, then drifting.
+            const view = Math.round(h * px * k);
+            const sy = (0.5 + 0.5 * Math.sin(time * 0.18 + i * 1.9)) * (ch - view);
+            ctx.save();
+            ctx.globalAlpha *= Math.min(1, (time - s.done) / 0.4);
+            ctx.drawImage(s.c, 0, sy, cw, view, x, y, w, h);
+            ctx.restore();
         });
         this.scenery.budget = 2;
     }

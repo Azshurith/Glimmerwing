@@ -11,7 +11,6 @@ import { medallionAt, SELECT_COLS } from '@/render/screens/select-screen';
 import {
     friendButtons,
     friendRows,
-    inTile,
     LOBBY_NAV,
     LOBBY_QUICK,
     lobbyLayout,
@@ -2273,11 +2272,13 @@ export class Game {
         for (const [keys, dx, dy] of dirs) {
             if (!keys.some(k => pr.has(k))) continue;
             // The nearest tile whose direction from this one is within 60° of the arrow's.
-            const here = lay.tiles[this.lobbyMode];
+            const mid = (b: { x: number; y: number; w: number; h: number }) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
+            const here = mid(lay.tiles[this.lobbyMode]);
             let best = -1,
                 bestD = Infinity;
-            lay.tiles.forEach((t, i) => {
+            lay.tiles.forEach((b, i) => {
                 if (i === this.lobbyMode) return;
+                const t = mid(b);
                 const vx = t.x - here.x,
                     vy = t.y - here.y,
                     len = Math.hypot(vx, vy);
@@ -2295,7 +2296,7 @@ export class Game {
         let chosen = -1;
         if (['Space', 'Enter', 'KeyZ', 'KeyG', 'NumpadEnter'].some(k => pr.has(k))) chosen = this.lobbyMode;
         if (tap) {
-            chosen = lay.tiles.findIndex(t => inTile(tap, t));
+            chosen = lay.tiles.findIndex(b => inBox(tap, b));
             if (chosen < 0) {
                 this.picking = false;
                 this.ui('tick');

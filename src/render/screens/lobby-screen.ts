@@ -15,6 +15,7 @@ import { arcadeText, slanted, sparkle } from '@/render/draw';
 import { drawTrophy } from '@/render/icons';
 import { ARCADE, SANS, TITLE } from '@/render/theme';
 import { drawBadge, drawEmblem, hexA, roundRect } from './emblems';
+import { featherTitle } from './heading';
 import { tallMenuFit } from './menu-fit';
 import { capsuleTab, drawMedal } from './profile-screen';
 import { enter } from '@/render/transition';
@@ -52,38 +53,51 @@ export const LOBBY_QUICK = [
 /** Paints a map's scenery over a rectangle, in the current transform. */
 type StagePainter = (map: string, x: number, y: number, w: number, h: number) => void;
 
-/** One of the mode picker's diamond tiles: its centre and half its diagonal. */
-export interface Tile {
-    x: number;
-    y: number;
-    d: number;
-}
+/** The stage shown on each mode's card, in LOBBY_MODES order (Story, VS CPU, Endless, Online, 2 Players). */
+const MODE_MAPS = ['space', 'forest', 'volcano', 'castle', 'beach'] as const;
 
 /**
- * The mode picker's tiles, in LOBBY_MODES order (Story, VS CPU, Endless, Online, 2 Players), as offsets from the
- * cluster's centre: VS CPU and Online Play big and side by side on the diagonal, the others small against their
- * edges; and the stage painted inside each.
+ * The mode picker's cards in a view `W` × `H`, in LOBBY_MODES order. In landscape VS CPU and Online Play stand big
+ * in the middle of a row, Endless and 2 Players smaller either side, and Story Mode as a slim plate under the row;
+ * on a phone the two big ones side by side, the two small ones under them, then Story Mode.
  */
-const MODE_TILES: { x: number; y: number; d: number; map: string }[] = (() => {
-    const big = 66,
-        small = 38,
-        gap = 4;
-    const bb = (big + big) / 4 + gap / 2,
-        bs = (big + small) / 2 + gap;
-    const cpu = { x: -bb, y: bb },
-        online = { x: bb, y: -bb };
+function pickerCards(W: number, H: number, tall: boolean): Box[] {
+    if (tall) {
+        const gap = 8,
+            cw = (W - 12 - gap) / 2,
+            bigH = 150,
+            smallH = 112,
+            storyH = 36;
+        const total = bigH + gap + smallH + gap + storyH;
+        const y0 = Math.max(80, Math.round((H - total) / 2) + 6);
+        const x0 = 6,
+            x1 = 6 + cw + gap,
+            y1 = y0 + bigH + gap,
+            y2 = y1 + smallH + gap;
+        return [
+            { x: x0, y: y2, w: W - 12, h: storyH },
+            { x: x0, y: y0, w: cw, h: bigH },
+            { x: x0, y: y1, w: cw, h: smallH },
+            { x: x1, y: y0, w: cw, h: bigH },
+            { x: x1, y: y1, w: cw, h: smallH },
+        ];
+    }
+    const gap = 8,
+        sw = 86,
+        bw = 114,
+        bh = 154,
+        sh = 126;
+    const rowW = 2 * sw + 2 * bw + 3 * gap;
+    const x0 = W / 2 - rowW / 2,
+        y0 = 64;
+    const sy = y0 + (bh - sh) / 2;
     return [
-        { x: online.x - bs, y: online.y - bs, d: small, map: 'space' },
-        { ...cpu, d: big, map: 'forest' },
-        { x: cpu.x - bs, y: cpu.y - bs, d: small, map: 'volcano' },
-        { ...online, d: big, map: 'castle' },
-        { x: online.x + bs, y: online.y + bs, d: small, map: 'beach' },
+        { x: x0, y: y0 + bh + gap, w: rowW, h: 30 },
+        { x: x0 + sw + gap, y: y0, w: bw, h: bh },
+        { x: x0, y: sy, w: sw, h: sh },
+        { x: x0 + sw + gap + bw + gap, y: y0, w: bw, h: bh },
+        { x: x0 + rowW - sw, y: sy, w: sw, h: sh },
     ];
-})();
-
-/** Whether the point (x, y) is inside a diamond tile. */
-export function inTile(p: { x: number; y: number }, t: Tile): boolean {
-    return Math.abs(p.x - t.x) + Math.abs(p.y - t.y) <= t.d;
 }
 
 /** How far apart two stages' cards are on the trophy road, in design units. */
@@ -128,7 +142,7 @@ export function roadAt(trophies: number): number {
 export interface LobbyLayout {
     /** The PLAY button, and over everything once it's pressed, the mode picker's tiles and its close button. */
     play: Box;
-    tiles: Tile[];
+    tiles: Box[];
     close: Box;
     /** The bottom bar, and the four other screens in it (two either side of PLAY). */
     bar: Box;
@@ -193,7 +207,7 @@ function designLayout(layout: Layout, H: number, bleed: number): LobbyLayout {
         const play = { x: W / 2 - 60, y: bar.y - 52, w: 120, h: 38.5 };
         return {
             play,
-            tiles: MODE_TILES.map(m => ({ x: W / 2 + m.x * 0.98, y: H / 2 + 14 + m.y * 0.98, d: m.d * 0.98 })),
+            tiles: pickerCards(W, H, true),
             close: { x: R - 40, y: 44, w: 32, h: 32 },
             bar,
             nav: [0, 1, 2, 3].map(i => ({
@@ -233,7 +247,7 @@ function designLayout(layout: Layout, H: number, bleed: number): LobbyLayout {
     const play = { x: W / 2 - 68, y: bar.y - 3, w: 136, h: 38 };
     return {
         play,
-        tiles: MODE_TILES.map(m => ({ x: W / 2 + m.x * 1.1, y: 194 + m.y * 1.1, d: m.d * 1.1 })),
+        tiles: pickerCards(W, H, false),
         close: { x: R - 34, y: 34, w: 28, h: 28 },
         bar,
         // The halves' points are 18 long; PLAY's setting stands about 8 out from its face.
@@ -264,7 +278,7 @@ export function lobbyLayout(layout: Layout, h: number = C.TALL_H, bleed = 0): Lo
     return {
         ...d,
         play: view(d.play),
-        tiles: d.tiles.map(t => ({ x: f.x + t.x * f.s, y: t.y * f.s, d: t.d * f.s })),
+        tiles: d.tiles.map(view),
         close: view(d.close),
         bar: view(d.bar),
         nav: d.nav.map(view),
@@ -892,9 +906,9 @@ export class LobbyScreen {
     }
 
     /**
-     * The mode picker, over the dimmed lobby: the modes as diamond tiles in a lattice, each its stage painted inside
-     * with the mode's emblem and name over it (VS CPU and Online Play big, the others small), the one with the
-     * cursor lifted in a glowing gold edge, one that can't be played greyed with its reason; a close button.
+     * The mode picker, over the dimmed lobby: CHOOSE A MODE in winged gold, and the modes as cards, each its stage
+     * as a picture drifting slowly inside, its emblem on a badge and its name under it; the card with the cursor
+     * lifted in a glowing gold edge, one that can't be played greyed with its reason; a close button.
      */
     private modePicker(
         v: LobbyView,
@@ -907,36 +921,25 @@ export class LobbyScreen {
         tall: boolean,
     ): void {
         const ctx = this.ctx;
-        ctx.fillStyle = 'rgba(6,4,18,0.8)';
-        ctx.fillRect(-bleed - 4, 0, W + 2 * bleed + 8, H);
-        // Light rays turning behind the tiles.
-        const mid = { x: (lay.tiles[1].x + lay.tiles[3].x) / 2, y: (lay.tiles[1].y + lay.tiles[3].y) / 2 };
-        ctx.save();
-        ctx.translate(mid.x, mid.y);
-        ctx.rotate(t * 0.08);
-        for (let i = 0; i < 12; i++) {
-            ctx.rotate(Math.PI / 6);
-            ctx.fillStyle = i % 2 ? 'rgba(255,214,140,0.05)' : 'rgba(170,140,255,0.05)';
-            ctx.beginPath();
-            ctx.moveTo(0, 0);
-            ctx.lineTo(-30, -400);
-            ctx.lineTo(30, -400);
-            ctx.fill();
-        }
-        ctx.restore();
-        arcadeText(
-            ctx,
-            'CHOOSE A MODE',
-            W / 2,
-            tall ? 52 : 46,
-            tall ? 14 : 16,
-            ['#fff7c2', '#ffd45c', '#ff9a2e'],
-            'center',
-        );
-        // The tile with the cursor is drawn last, on top.
+        const x0 = -bleed - 4,
+            w0 = W + 2 * bleed + 8;
+        ctx.fillStyle = 'rgba(8,4,22,0.84)';
+        ctx.fillRect(x0, 0, w0, H);
+        // A soft violet light behind the cards.
+        const c = lay.tiles[1],
+            o = lay.tiles[3];
+        const mx = (c.x + o.x + o.w) / 2,
+            my = (c.y + c.y + c.h) / 2;
+        const glow = ctx.createRadialGradient(mx, my, 0, mx, my, W * 0.6);
+        glow.addColorStop(0, 'rgba(120,70,220,0.22)');
+        glow.addColorStop(1, 'rgba(120,70,220,0)');
+        ctx.fillStyle = glow;
+        ctx.fillRect(x0, 0, w0, H);
+        featherTitle(ctx, 'CHOOSE A MODE', W / 2, tall ? 50 : 40, tall ? 13 : 16, 1, W - 24);
+        // The card with the cursor is drawn last, on top.
         const order = v.modes.map((_, i) => i).filter(i => i !== v.pick);
         order.push(v.pick);
-        for (const i of order) this.modeTile(v, i, lay.tiles[i], i === v.pick, t, stage);
+        for (const i of order) this.modeCard(v, i, lay.tiles[i], i === v.pick, t, stage);
         // The close button.
         const cb = lay.close;
         ctx.fillStyle = 'rgba(20,12,48,0.9)';
@@ -973,110 +976,156 @@ export class LobbyScreen {
         );
     }
 
-    /** One mode's diamond tile: its stage inside, darkening downward, the mode's emblem and name. */
-    private modeTile(v: LobbyView, i: number, tile: Tile, on: boolean, t: number, stage: StagePainter): void {
+    /**
+     * One mode's card: its stage as a picture in its top (all of it behind Story Mode's slim plate), fading into
+     * violet glass, a hairline of gold round it; the emblem on a badge where picture meets glass, the name and its
+     * line under it. The card with the cursor stands a little proud, glowing, with a ring in the mode's colour and
+     * light running round its edge.
+     */
+    private modeCard(v: LobbyView, i: number, b: Box, on: boolean, t: number, stage: StagePainter): void {
         const ctx = this.ctx;
         const m = v.modes[i];
-        const big = tile.d > 50;
-        const d = tile.d * (on ? 1.06 : 1) + (on ? Math.sin(t * 4) * 0.6 : 0);
-        const x = tile.x,
-            y = tile.y;
-        /** Trace the diamond. */
-        const diamond = (r: number) => {
-            ctx.beginPath();
-            ctx.moveTo(x, y - r);
-            ctx.lineTo(x + r, y);
-            ctx.lineTo(x, y + r);
-            ctx.lineTo(x - r, y);
-            ctx.closePath();
-        };
-        ctx.save();
-        if (m.off) ctx.globalAlpha = 0.75;
+        const strip = i === 0,
+            big = i === 1 || i === 3;
+        const x = b.x,
+            y = b.y - (on ? 3 : 0),
+            w = b.w,
+            h = b.h;
+        const r = strip ? 7 : 9;
+        /** Trace the card, `k` in from its edge. */
+        const card = (k = 0) => roundRect(ctx, x + k, y + k, w - 2 * k, h - 2 * k, Math.max(1, r - k));
         if (on) {
-            // A soft glow round the tile with the cursor: widening strokes fading out (a shadow blur this big
-            // costs several milliseconds a frame).
-            const pulse = 1 + 0.2 * Math.sin(t * 5);
+            // A soft glow round it: widening strokes, fading out.
+            const pulse = 1 + 0.15 * Math.sin(t * 4);
             ctx.save();
-            ctx.lineJoin = 'round';
-            ctx.strokeStyle = m.off ? '#9a9a9a' : '#ffb43c';
+            ctx.strokeStyle = m.off ? '#9a9a9a' : '#ffbf55';
             for (let k = 4; k >= 1; k--) {
-                ctx.globalAlpha = 0.07 * pulse;
-                ctx.lineWidth = k * 4.5 * pulse;
-                diamond(d);
+                ctx.globalAlpha = 0.06 * pulse;
+                ctx.lineWidth = k * 4 * pulse;
+                card();
                 ctx.stroke();
             }
             ctx.restore();
         }
-        ctx.fillStyle = '#140c30';
-        diamond(d);
+        // The glass, and the picture in it.
+        const base = ctx.createLinearGradient(0, y, 0, y + h);
+        base.addColorStop(0, '#2a1458');
+        base.addColorStop(1, '#130828');
+        ctx.fillStyle = base;
+        card();
         ctx.fill();
+        const imgH = strip ? h : Math.round(h * (big ? 0.6 : 0.56));
         ctx.save();
-        diamond(d - 1);
+        card();
         ctx.clip();
-        stage(MODE_TILES[i].map, x - d, y - d, d * 2, d * 2);
-        const shade = ctx.createLinearGradient(0, y - d, 0, y + d);
-        shade.addColorStop(0, on ? 'rgba(20,10,40,0.05)' : 'rgba(20,10,40,0.3)');
-        shade.addColorStop(0.55, on ? 'rgba(20,10,40,0.35)' : 'rgba(20,10,40,0.55)');
-        shade.addColorStop(1, 'rgba(10,6,28,0.92)');
-        ctx.fillStyle = shade;
-        ctx.fillRect(x - d, y - d, d * 2, d * 2);
+        stage(MODE_MAPS[i], x, y, w, imgH);
+        if (strip) {
+            const fade = ctx.createLinearGradient(x, 0, x + w, 0);
+            fade.addColorStop(0, 'rgba(19,8,40,0.95)');
+            fade.addColorStop(0.45, 'rgba(19,8,40,0.7)');
+            fade.addColorStop(1, 'rgba(19,8,40,0.35)');
+            ctx.fillStyle = fade;
+            ctx.fillRect(x, y, w, h);
+        } else {
+            const fade = ctx.createLinearGradient(0, y, 0, y + imgH);
+            fade.addColorStop(0, on ? 'rgba(19,8,40,0)' : 'rgba(19,8,40,0.25)');
+            fade.addColorStop(0.55, on ? 'rgba(19,8,40,0.1)' : 'rgba(19,8,40,0.35)');
+            fade.addColorStop(1, 'rgba(19,8,40,1)');
+            ctx.fillStyle = fade;
+            ctx.fillRect(x, y, w, imgH + 1);
+        }
+        gloss(ctx, () => card(), x, y, w, h);
         ctx.restore();
-        // The edge: gold, brighter and doubled on the tile with the cursor.
-        ctx.strokeStyle = on ? '#ffe9a0' : 'rgba(201,162,74,0.75)';
-        ctx.lineWidth = on ? 2.2 : 1.2;
-        diamond(d);
+        // A lilac hairline inside, then the gold edge (and, with the cursor, a ring in the mode's colour).
+        ctx.strokeStyle = 'rgba(214,190,255,0.2)';
+        ctx.lineWidth = 0.5;
+        card(2.2);
         ctx.stroke();
-        if (on) {
-            ctx.strokeStyle = hexA(m.color, 0.8);
+        if (on && !m.off) {
+            ctx.strokeStyle = hexA(m.color, 0.85);
             ctx.lineWidth = 1;
-            diamond(d - 4);
+            card(3.2);
             ctx.stroke();
         }
-        // The emblem, on a badge in the mode's colour, and the name under it.
-        const er = d * (big ? 0.24 : 0.3);
-        const ey = y - d * (big ? 0.12 : 0.1);
-        drawBadge(ctx, m.color, x, ey, er, on, t);
-        drawEmblem(ctx, m.action, x, ey, er / 34, t, on);
-        const size = big ? 11 : 6.5;
-        arcadeText(
-            ctx,
-            m.label,
-            x,
-            y + d * (big ? 0.38 : 0.42),
-            size,
-            on ? ['#ffffff', '#fff3a0', '#ffb43c'] : ['#ffffff', '#efe6ff', '#cbbcf5'],
-            'center',
-            d * (big ? 1.25 : 1.35),
-        );
-        if (big && !m.off) {
+        goldEdge(ctx, () => card(), y, y + h, undefined, on ? 1.5 : 0.9);
+        if (on) shine(ctx, () => card(), x, y, w, h, t, i, 6);
+        // The emblem on its badge, the name and its line.
+        if (strip) {
+            const er = h * 0.34,
+                ex = x + 10 + er,
+                ey = y + h / 2;
+            drawBadge(ctx, m.color, ex, ey, er, on, t);
+            drawEmblem(ctx, m.action, ex, ey, er / 34, t, on);
+            const tx = ex + er + 9;
+            arcadeText(
+                ctx,
+                m.label,
+                tx,
+                ey - 1,
+                9,
+                on ? ['#ffffff', '#fff3a0', '#ffb43c'] : ['#ffffff', '#efe6ff', '#cbbcf5'],
+                'left',
+            );
+            ctx.textAlign = 'left';
+            ctx.font = `700 6px ${SANS}`;
+            ctx.fillStyle = 'rgba(220,206,255,0.8)';
+            ctx.fillText(m.sub, tx, ey + 9, w * 0.5);
+        } else {
+            const er = big ? 16 : 12.5,
+                ex = x + w / 2,
+                ey = y + imgH - er * 0.15;
+            drawBadge(ctx, m.color, ex, ey, er, on, t);
+            drawEmblem(ctx, m.action, ex, ey, er / 34, t, on);
+            const ny = ey + er + (big ? 14 : 11);
+            arcadeText(
+                ctx,
+                m.label,
+                ex,
+                ny,
+                big ? 10.5 : 7.5,
+                on ? ['#ffffff', '#fff3a0', '#ffb43c'] : ['#ffffff', '#efe6ff', '#cbbcf5'],
+                'center',
+                w - 12,
+            );
+            // A fine gold rule, then the line.
+            const rw = w * 0.36;
+            const rule = ctx.createLinearGradient(ex - rw / 2, 0, ex + rw / 2, 0);
+            rule.addColorStop(0, 'rgba(255,214,120,0)');
+            rule.addColorStop(0.5, 'rgba(255,214,120,0.75)');
+            rule.addColorStop(1, 'rgba(255,214,120,0)');
+            ctx.fillStyle = rule;
+            ctx.fillRect(ex - rw / 2, ny + 4, rw, 0.6);
             ctx.textAlign = 'center';
-            ctx.font = `700 6.5px ${SANS}`;
-            ctx.fillStyle = 'rgba(239,230,255,0.85)';
-            ctx.fillText(m.sub, x, y + d * 0.52, d * 0.95);
+            ctx.font = `700 ${big ? 6.5 : 5.5}px ${SANS}`;
+            ctx.fillStyle = 'rgba(226,214,255,0.82)';
+            ctx.fillText(m.sub, ex, ny + (big ? 13 : 11), w - 12);
         }
         if (m.off) {
-            // Greyed: every colour on the tile taken out by a blend over it alone (a canvas filter would draw the
-            // tile through a whole-screen layer every frame).
-            ctx.globalAlpha = 1;
+            // Greyed: every colour on the card taken out by a blend over it alone, darkened, and the reason on a
+            // pink plate.
+            ctx.save();
             ctx.globalCompositeOperation = 'saturation';
             ctx.fillStyle = '#808080';
-            diamond(d + 1.5);
+            card(-1);
             ctx.fill();
-        }
-        ctx.restore();
-        if (m.off) {
-            // A ribbon across it saying why it can't be played.
+            ctx.globalCompositeOperation = 'source-over';
+            ctx.fillStyle = 'rgba(10,6,24,0.35)';
+            card(-1);
+            ctx.fill();
+            ctx.restore();
+            const word = m.ribbon === 'Coming soon' ? 'COMING SOON' : 'OFF';
             ctx.save();
-            ctx.translate(x, y + d * 0.05);
-            ctx.rotate(-0.18);
-            const rw = d * 1.3;
+            ctx.font = `${strip || big ? 6 : 5}px ${ARCADE}`;
+            const pw = ctx.measureText(word).width + 14,
+                ph = 11;
+            const px = strip ? x + w - pw - 10 : x + w / 2 - pw / 2,
+                py = strip ? y + h / 2 - ph / 2 : y + 10;
             ctx.fillStyle = '#ff5a8a';
-            slanted(-rw / 2, -6, rw, 12, 3)(ctx);
+            slanted(px, py, pw, ph, 3)(ctx);
             ctx.fill();
             ctx.textAlign = 'center';
-            ctx.font = `${big ? 6 : 5}px ${ARCADE}`;
             ctx.fillStyle = '#fff';
-            ctx.fillText(m.ribbon === 'Coming soon' ? 'COMING SOON' : 'OFF', 0, 2.5, rw - 6);
+            ctx.fillText(word, px + pw / 2, py + 8, pw - 6);
             ctx.restore();
         }
     }
