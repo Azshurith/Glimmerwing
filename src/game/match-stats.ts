@@ -2,7 +2,7 @@
 // meadow's sounds and sent attacks counted and each side's standing sampled every second. Nothing is drawn or
 // saved; the meadow size the game is set to is put back afterwards.
 import * as C from '@/core/config';
-import { FAIRIES, fairyById } from '@/data/characters';
+import { FAIRIES, bundledStats, fairyById, withStats } from '@/data/characters';
 import type { HighlightKind, MatchStats, ReplayData, RoundMode, SideStats, StatSample } from '@/types';
 import { RoundSim } from './match';
 import { ReplayPlayer } from './replay';
@@ -46,7 +46,12 @@ function run(data: ReplayData): MatchStats {
     const player = new ReplayPlayer(data);
     // An online match plays back like two players on one screen: both meadows from the recording.
     const mode: RoundMode = data.mode === 'online' ? 'versus' : data.mode;
-    const picks = [fairyById(data.fairies[0]) ?? FAIRIES[0], fairyById(data.fairies[1]) ?? FAIRIES[1]] as const;
+    // The fairies with the stats they flew with (an older replay's are the game's own).
+    const stats = data.stats ?? [bundledStats(data.fairies[0]), bundledStats(data.fairies[1])];
+    const picks = [
+        withStats(fairyById(data.fairies[0]) ?? FAIRIES[0], stats[0]),
+        withStats(fairyById(data.fairies[1]) ?? FAIRIES[1], stats[1]),
+    ] as const;
     const sides: [SideStats, SideStats] = [freshSide(), freshSide()];
     const samples: StatSample[] = [];
     const events: MatchStats['events'] = [];

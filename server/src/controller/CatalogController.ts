@@ -18,9 +18,19 @@ import {
     SkillRow,
 } from '@server/database/entities/Catalog';
 import type { CatalogRow, CatalogTable } from '@server/interfaces';
+import { useCatalogTexts } from '@/data/catalog-texts';
+import { bundledStats, cleanStats } from '@/data/characters';
 import { GUILD_SKILLS, guildSkill } from '@/data/guild-skills';
 import { GUILD_QUESTS } from '@/data/guilds';
-import type { CatalogArt, CatalogResponse, GuildQuestDef, GuildSkillCode, GuildSkillDef, GuildRole } from '@/types';
+import type {
+    CatalogArt,
+    CatalogFairy,
+    CatalogResponse,
+    GuildQuestDef,
+    GuildSkillCode,
+    GuildSkillDef,
+    GuildRole,
+} from '@/types';
 
 /** How often the catalog is read again (ms). */
 const REFRESH_MS = 15_000;
@@ -39,6 +49,37 @@ function tableOf(rows: CatalogRow[]): CatalogTable {
     return t;
 }
 
+/** The catalog's texts and stats as GET /api/catalog sends them, from its rows (a stat not filled yet is left out). */
+function textsOf(cs: Character[], ms: GameMap[], ts: ModeType[]): Pick<CatalogResponse, 'fairies' | 'maps' | 'modes'> {
+    const fairies: Record<string, CatalogFairy> = {};
+    for (const c of cs) {
+        const stats = cleanStats({
+            speed: c.speed,
+            burst: c.burst,
+            charge: c.chargeTime,
+            hitbox: c.hitbox,
+            feverTime: c.feverTime,
+            counterBoost: c.counterBoost,
+        });
+        fairies[c.code] = {
+            name: c.name,
+            blurb: c.blurb,
+            chargeName: c.chargeName,
+            bombName: c.bombName,
+            guardianName: c.guardianName,
+            extraName: c.extraName,
+            shotText: c.shotText,
+            bombText: c.bombText,
+            stats: stats ?? bundledStats(c.code),
+        };
+    }
+    return {
+        fairies,
+        maps: Object.fromEntries(ms.map(m => [m.code, { name: m.name, blurb: m.blurb }])),
+        modes: Object.fromEntries(ts.map(t => [t.code, { name: t.name, description: t.description }])),
+    };
+}
+
 /** A row's version: when it last changed (ms). */
 const version = (r: CatalogRow) => new Date(r.updatedAt).getTime();
 
@@ -52,6 +93,8 @@ export class CatalogController {
     private skillTable = empty();
     private questTable = empty();
     private art: CatalogArt = { characters: {}, maps: {} };
+    /** The fairies', maps' and modes' texts (and the fairies' stats), by code. */
+    private texts: Pick<CatalogResponse, 'fairies' | 'maps' | 'modes'> = {};
     private skills: GuildSkillDef[] = GUILD_SKILLS;
     private quests: GuildQuestDef[] = GUILD_QUESTS;
     private timer: NodeJS.Timeout | null = null;
@@ -113,6 +156,9 @@ export class CatalogController {
                 };
             }
             this.art = art;
+            this.texts = textsOf(cs, ms, ts);
+            // The server flies the database's stats too (online matches), and names things as it does.
+            useCatalogTexts(this.texts);
             await this.readGuildCatalog(
                 db,
                 ss.filter(s => s.isEnabled && !s.deletedAt),
@@ -202,12 +248,14 @@ export class CatalogController {
             disabledCharacters: [...this.characters.off],
             disabledMaps: [...this.maps.off],
             disabledModes: [...this.modes.off],
+            // The fairies' stats: a finished game must have flown with them to be counted.
+            fairies: this.texts.fairies,
         };
     }
 
     /** What's switched off and the art the database keeps, as GET /api/catalog answers. */
     response(): CatalogResponse {
-        return { ...this.off(), art: this.art };
+        return { ...this.off(), ...this.texts, art: this.art };
     }
 
     /** The characters row of the fairy `code`. */

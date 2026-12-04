@@ -1,7 +1,7 @@
 import knightPortrait from '@/../assets/knight-portrait.jpg';
 import witchPortrait from '@/../assets/witch-portrait.jpg';
 import { loadImage } from '@/core/images';
-import type { Fairy } from '@/types';
+import type { CatalogFairy, CatalogResponse, Fairy, FairyStats } from '@/types';
 import { KNIGHT, WITCH } from './sprite-sets';
 
 export const FAIRIES: Fairy[] = [
@@ -157,3 +157,70 @@ export const FAIRIES: Fairy[] = [
 
 /** Look up a fairy by id, falling back to the first fairy for unknown ids (e.g. from an older online build). */
 export const fairyById = (id: string): Fairy => FAIRIES.find(f => f.id === id) ?? FAIRIES[0];
+
+/** A fairy's stats: the numbers her meadow reads. */
+export function statsOf(f: Fairy): FairyStats {
+    return {
+        speed: f.speed,
+        burst: f.burst,
+        charge: f.charge,
+        hitbox: f.hitbox,
+        feverTime: f.feverTime,
+        counterBoost: f.counterBoost,
+    };
+}
+
+/** Each fairy's stats as the game has them (before the database's), for replays recorded before stats could change. */
+const BUNDLED = new Map(FAIRIES.map(f => [f.id, statsOf(f)]));
+
+/** The game's own stats for fairy `id`. */
+export const bundledStats = (id: string): FairyStats => BUNDLED.get(id) ?? statsOf(fairyById(id));
+
+/** Fairy `f` flying with `stats` (a copy: the roster keeps its own). */
+export const withStats = (f: Fairy, stats: FairyStats): Fairy => ({ ...f, ...stats });
+
+/** Whether two sets of stats are the same. */
+export const sameStats = (a: FairyStats, b: FairyStats): boolean =>
+    a.speed === b.speed &&
+    a.burst === b.burst &&
+    a.charge === b.charge &&
+    a.hitbox === b.hitbox &&
+    a.feverTime === b.feverTime &&
+    a.counterBoost === b.counterBoost;
+
+/** Stats from the database, each a sane number (a multiplier between 0.2 and 5; the boost a whole 0 to 5), or null. */
+export function cleanStats(s: unknown): FairyStats | null {
+    const v = s as Partial<Record<keyof FairyStats, unknown>> | null;
+    if (!v || typeof v !== 'object') return null;
+    /** A multiplier, or NaN if it isn't one. */
+    const k = (x: unknown) => (typeof x === 'number' && x >= 0.2 && x <= 5 ? x : NaN);
+    const out: FairyStats = {
+        speed: k(v.speed),
+        burst: k(v.burst),
+        charge: k(v.charge),
+        hitbox: k(v.hitbox),
+        feverTime: k(v.feverTime),
+        counterBoost:
+            Number.isInteger(v.counterBoost) && Number(v.counterBoost) >= 0 && Number(v.counterBoost) <= 5
+                ? Number(v.counterBoost)
+                : NaN,
+    };
+    return Object.values(out).every(Number.isFinite) ? out : null;
+}
+
+/** The stats a match plays with for fairy `id`: the database's when it said, the game's own otherwise. */
+export function catalogStats(c: CatalogResponse | null | undefined, id: string): FairyStats {
+    return cleanStats(c?.fairies?.[id]?.stats) ?? bundledStats(id);
+}
+
+/** Fairy `f` as the database describes her: her names, her words and her stats. */
+export function useCatalogFairy(f: Fairy, c: CatalogFairy): void {
+    if (c.name) f.name = c.name;
+    if (c.blurb) f.blurb = c.blurb;
+    if (c.chargeName) f.chargeName = c.chargeName;
+    if (c.bombName) f.bomb = { ...f.bomb, name: c.bombName };
+    if (c.guardianName) f.guardian = { ...f.guardian, name: c.guardianName };
+    if (c.extraName) f.extra = { ...f.extra, name: c.extraName };
+    f.skillText = { shot: c.shotText || undefined, bomb: c.bombText || undefined };
+    Object.assign(f, cleanStats(c.stats) ?? {});
+}

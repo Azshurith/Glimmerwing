@@ -1,3 +1,4 @@
+import type { FairyStats } from './characters';
 import type { Progress } from './progress';
 
 /**
@@ -14,7 +15,16 @@ export type NetEvent =
     | { t: 'peerLeft' }
     | { t: 'closed' }
     | { t: 'sel'; i: number; done: boolean; id: string }
-    | { t: 'round'; n: number; seed: number; map: string; fairies: [string, string]; wins: [number, number] }
+    | {
+          t: 'round';
+          n: number;
+          seed: number;
+          map: string;
+          fairies: [string, string];
+          /** The fairies' stats for the match (a server from before stats could change sends none). */
+          stats?: [FairyStats, FairyStats];
+          wins: [number, number];
+      }
     | { t: 'f'; n: number; k: number; fr: (number[][] | null)[] }
     | { t: 'end'; n: number; steps: number; winner: number; wins: [number, number] }
     | {

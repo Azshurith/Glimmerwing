@@ -1,5 +1,5 @@
 import { Column, Entity, PrimaryGeneratedColumn } from 'typeorm';
-import { Timestamped, asJson } from './Columns';
+import { Timestamped, asJson, asNumber } from './Columns';
 import type { MonsterRole, SpriteAtlas } from '@/types';
 
 /** A fairy on the roster. One that's disabled (or deleted) can't be picked, and games with her aren't counted. */
@@ -14,6 +14,50 @@ export class Character extends Timestamped {
 
     @Column({ type: 'varchar', length: 32 })
     name!: string;
+
+    /**
+     * What the game says of her, the names of her charge shot, bomb, guardian and Extra Attack, and her own words for
+     * her shot and bomb ('' for the style's usual description).
+     */
+    @Column({ type: 'varchar', length: 300, default: '' })
+    blurb!: string;
+
+    @Column({ name: 'charge_name', type: 'varchar', length: 40, default: '' })
+    chargeName!: string;
+
+    @Column({ name: 'bomb_name', type: 'varchar', length: 40, default: '' })
+    bombName!: string;
+
+    @Column({ name: 'guardian_name', type: 'varchar', length: 40, default: '' })
+    guardianName!: string;
+
+    @Column({ name: 'extra_name', type: 'varchar', length: 40, default: '' })
+    extraName!: string;
+
+    @Column({ name: 'shot_text', type: 'varchar', length: 200, default: '' })
+    shotText!: string;
+
+    @Column({ name: 'bomb_text', type: 'varchar', length: 200, default: '' })
+    bombText!: string;
+
+    /** Her stats (multipliers, and the counter boost in levels); null until the seed fills them from the game. */
+    @Column({ type: 'decimal', precision: 5, scale: 3, nullable: true, transformer: asNumber })
+    speed!: number | null;
+
+    @Column({ type: 'decimal', precision: 5, scale: 3, nullable: true, transformer: asNumber })
+    burst!: number | null;
+
+    @Column({ name: 'charge_time', type: 'decimal', precision: 5, scale: 3, nullable: true, transformer: asNumber })
+    chargeTime!: number | null;
+
+    @Column({ type: 'decimal', precision: 5, scale: 3, nullable: true, transformer: asNumber })
+    hitbox!: number | null;
+
+    @Column({ name: 'fever_time', type: 'decimal', precision: 5, scale: 3, nullable: true, transformer: asNumber })
+    feverTime!: number | null;
+
+    @Column({ name: 'counter_boost', type: 'tinyint', unsigned: true, nullable: true })
+    counterBoost!: number | null;
 
     /** Her spritesheet (a PNG; never read unless asked for) and its layout, or null for a fairy drawn in code. */
     @Column({ name: 'sprite_sheet', type: 'mediumblob', nullable: true, select: false })
@@ -38,6 +82,10 @@ export class GameMap extends Timestamped {
 
     @Column({ type: 'varchar', length: 32 })
     name!: string;
+
+    /** What the stage's card says of it. */
+    @Column({ type: 'varchar', length: 300, default: '' })
+    blurb!: string;
 
     /** Its monster sheet (a PNG; never read unless asked for), cell size and overlay row (see the monsters table). */
     @Column({ name: 'monster_sheet', type: 'mediumblob', nullable: true, select: false })
@@ -65,6 +113,10 @@ export class ModeType extends Timestamped {
 
     @Column({ type: 'varchar', length: 32 })
     name!: string;
+
+    /** The line under its name on the lobby's mode picker. */
+    @Column({ type: 'varchar', length: 80, default: '' })
+    description!: string;
 
     @Column({ name: 'is_enabled', type: 'boolean', default: true })
     isEnabled!: boolean;

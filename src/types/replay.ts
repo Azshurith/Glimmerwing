@@ -1,3 +1,5 @@
+import type { FairyStats } from './characters';
+
 /** The modes a replay can be recorded in (online ones by the server, which runs online matches). */
 export type ReplayMode = 'cpu' | 'versus' | 'endless' | 'online';
 
@@ -22,6 +24,8 @@ export interface ReplayData {
     mode: ReplayMode;
     /** The two fairies' ids, the player's first. */
     fairies: [string, string];
+    /** Their stats as the match was played (a replay from before stats could change has none: the game's own). */
+    stats?: [FairyStats, FairyStats];
     map: string;
     rounds: ReplayRound[];
     /** Rounds won by each side (an Endless run has none). */

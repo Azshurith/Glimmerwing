@@ -43,6 +43,7 @@ import { Friends1763251200009 } from '@server/database/migrations/1763251200009-
 import { Guilds1763251200010 } from '@server/database/migrations/1763251200010-guilds';
 import { GuildSkills1763251200011 } from '@server/database/migrations/1763251200011-guild-skills';
 import { GuildCatalogs1763251200012 } from '@server/database/migrations/1763251200012-guild-catalogs';
+import { CatalogTexts1763251200013 } from '@server/database/migrations/1763251200013-catalog-texts';
 import { seedGuildCatalog } from '@server/database/seed/GuildCatalogSeed';
 
 /** Every table's entity. */
@@ -104,6 +105,7 @@ export function dataSource(env: NodeJS.ProcessEnv = process.env): DataSource {
             Guilds1763251200010,
             GuildSkills1763251200011,
             GuildCatalogs1763251200012,
+            CatalogTexts1763251200013,
         ],
         migrationsTableName: 'migrations',
         synchronize: false,

@@ -3,7 +3,7 @@
 // works out the result itself. Bundled for Node by build.mjs into dist/verify-worker.cjs, a worker thread the
 // server (server/src/verifier.ts) hands games to; nothing here touches the page.
 import * as C from '@/core/config';
-import { fairyById } from '@/data/characters';
+import { bundledStats, catalogStats, fairyById, sameStats, withStats } from '@/data/characters';
 import { mapById } from '@/data/maps';
 import { stageOpen } from '@/data/stages';
 import { RoundSim } from '@/game/match';
@@ -57,6 +57,10 @@ export function verifyReplay(
     const f0 = fairyById(d.fairies[0]),
         f1 = fairyById(d.fairies[1]);
     if (!f0 || !f1 || !mapById(d.map)) return fail('Unknown fairy or map');
+    // The fairies must have flown with the stats the server has for them now (the database's, or the game's own).
+    const stats = d.stats ?? [bundledStats(f0.id), bundledStats(f1.id)];
+    if (!sameStats(stats[0], catalogStats(off, f0.id)) || !sameStats(stats[1], catalogStats(off, f1.id)))
+        return fail("The fairies' stats changed since this game was played", true);
     // Only what this player has opened: their fairy (both, two players on one screen) and the stage.
     if (!fairyOpen(p, f0.id) || (d.mode === 'versus' && !fairyOpen(p, f1.id))) return fail('That fairy is locked');
     if (!stageOpen(p, d.map)) return fail('That stage is locked');
@@ -80,7 +84,8 @@ export function verifyReplay(
         C.setFieldWidth(r.field.w, single);
         C.setFieldHeight(r.field.h);
         if (C.FIELD_W !== r.field.w || C.FIELD_H !== r.field.h) return fail('Bad meadow size');
-        const sim = new RoundSim(d.mode, r.seed, [f0, f1], wins[0] + wins[1], d.map, (r.seed & 1) === 0);
+        const flying = [withStats(f0, stats[0]), withStats(f1, stats[1])] as const;
+        const sim = new RoundSim(d.mode, r.seed, flying, wins[0] + wins[1], d.map, (r.seed & 1) === 0);
         const tapes = [new TapeReader(r.tapes[0]), new TapeReader(r.tapes[1])];
         let steps = 0;
         for (let guard = 0; ; guard++) {

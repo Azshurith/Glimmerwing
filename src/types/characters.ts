@@ -14,6 +14,16 @@ export interface Portrait {
     face: [number, number, number];
 }
 
+/** What a fairy's flying is made of: the numbers the meadow reads (the database can change them). */
+export interface FairyStats {
+    speed: number;
+    burst: number;
+    charge: number;
+    hitbox: number;
+    feverTime: number;
+    counterBoost: number;
+}
+
 /** A playable fairy: look, stats, attacks, bomb, guardian and unlock condition. */
 export interface Fairy {
     id: string;
