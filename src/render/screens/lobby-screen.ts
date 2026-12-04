@@ -1429,92 +1429,133 @@ export class LobbyScreen {
     }
 
     /**
-     * The player's plate in the top-left corner: their avatar in an ornate gold ring (a curl either side, a star under
-     * it), their name large and their wins under it, over a sweeping gold underline that curls up at its end; and at
-     * the top right the counters (stages open, trophies) on slanted plates and the server's light on a capsule.
+     * The player's plate in the top-left corner, kept light and fine: a slim glass plate in a hairline of gold,
+     * rounded behind the avatar and drawn to a point at its far end with a small gold gem; the avatar in a double
+     * gold ring with a gem under it; the name in white over a gold rule that fades away, and the stage reached and
+     * the wins in small capitals under it. At the top right the counters (stages open, trophies) and the server's
+     * light.
      */
     private header(v: LobbyView, b: Box, t: number, W: number, bleed: number, tall: boolean): void {
         const ctx = this.ctx;
         const r = tall ? 13 : 15;
-        const ax = b.x + r + 7,
+        const ax = b.x + r + 5,
             ay = b.y + b.h / 2;
-        // The plate: a dark violet card with rounded corners and a soft lilac edge, running from behind the avatar.
-        const px = ax,
-            py = b.y + 3,
-            pw = b.x + b.w - px,
-            ph = b.h - 6;
-        const g = ctx.createLinearGradient(0, py, 0, py + ph);
-        g.addColorStop(0, 'rgba(46,22,92,0.94)');
-        g.addColorStop(1, 'rgba(20,8,46,0.94)');
+        // The plate: from the avatar's middle to a point at its far end.
+        const ph = tall ? 26 : 30,
+            px = ax,
+            py = ay - ph / 2,
+            tipX = b.x + b.w - 2,
+            point = ph / 2;
+        /** Trace the plate: square behind the avatar, its far end drawn to a point. */
+        const plate = (inset = 0) => {
+            ctx.beginPath();
+            ctx.moveTo(px, py + inset);
+            ctx.lineTo(tipX - point - inset * 0.4, py + inset);
+            ctx.lineTo(tipX - inset * 1.4, ay);
+            ctx.lineTo(tipX - point - inset * 0.4, py + ph - inset);
+            ctx.lineTo(px, py + ph - inset);
+            ctx.closePath();
+        };
+        const g = ctx.createLinearGradient(px, 0, tipX, 0);
+        g.addColorStop(0, 'rgba(38,16,78,0.92)');
+        g.addColorStop(0.7, 'rgba(28,10,60,0.86)');
+        g.addColorStop(1, 'rgba(28,10,60,0.6)');
         ctx.save();
-        ctx.shadowColor = 'rgba(150,80,255,0.4)';
-        ctx.shadowBlur = 14;
+        ctx.shadowColor = 'rgba(0,0,0,0.45)';
+        ctx.shadowBlur = 8;
+        ctx.shadowOffsetY = 2;
         ctx.fillStyle = g;
-        roundRect(ctx, px, py, pw, ph, 7);
+        plate();
         ctx.fill();
         ctx.restore();
-        gloss(ctx, () => roundRect(ctx, px, py, pw, ph, 7), px, py, pw, ph);
-        goldEdge(ctx, () => roundRect(ctx, px, py, pw, ph, 7), py, py + ph);
-        shine(ctx, () => roundRect(ctx, px, py, pw, ph, 7), px, py, pw, ph, t, 0, 6);
-        // Sparkles in its top-right corner.
-        const tw = 0.6 + Math.abs(Math.sin(t * 1.7)) * 0.4;
-        ctx.fillStyle = `rgba(255,236,190,${0.75 * tw})`;
-        sparkle(ctx, px + pw - 12, py + 9, 3.6 * tw + 1);
-        ctx.fillStyle = 'rgba(255,236,190,0.5)';
-        sparkle(ctx, px + pw - 22, py + 5, 1.6);
-        sparkle(ctx, px + pw - 6, py + ph - 9, 1.4);
-        // The swoosh: a gold crescent from above the avatar round its left and under it, sweeping off along the plate's
-        // foot and thinning to a point.
-        const by = py + ph - 1.5;
-        const tip = px + pw * 0.62;
-        ctx.fillStyle = goldGradient(ctx, ay - r - 6, by + 2);
+        gloss(ctx, () => plate(), px, py, tipX - px, ph);
+        goldEdge(ctx, () => plate(), py, py + ph, undefined, 0.9);
+        // A fine inner rule, a lilac hairline just inside the gold.
+        ctx.strokeStyle = 'rgba(214,190,255,0.22)';
+        ctx.lineWidth = 0.5;
+        plate(2.2);
+        ctx.stroke();
+        shine(ctx, () => plate(), px, py, tipX - px, ph, t, 0, 7);
+        // The gem at the point.
+        this.headerGem(tipX - 1, ay, 2.6, t);
+        // The avatar in a double gold ring, a small gem under it.
+        ctx.fillStyle = 'rgba(14,6,32,0.95)';
         ctx.beginPath();
-        ctx.arc(ax - 1, ay + 0.5, r + 7.5, -2.45, Math.PI / 2 + 0.25, true);
-        ctx.bezierCurveTo(ax + r, by + 3, tip - 30, by + 1, tip, by - 1);
-        ctx.bezierCurveTo(tip - 30, by - 0.5, ax + r, by + 0.5, ax + 4, ay + r + 3.2);
-        ctx.arc(ax + 1.2, ay + 0.6, r + 3.2, Math.PI / 2 + 0.05, -2.45, false);
+        ctx.arc(ax, ay, r + 4, 0, Math.PI * 2);
+        ctx.fill();
+        this.framedAvatar(v.fairy, v.frame, ax, ay, r, t);
+        ctx.strokeStyle = goldGradient(ctx, ay - r - 3, ay + r + 3);
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(ax, ay, r + 1.4, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.lineWidth = 0.6;
+        ctx.beginPath();
+        ctx.arc(ax, ay, r + 3.6, 0, Math.PI * 2);
+        ctx.stroke();
+        this.headerGem(ax, ay + r + 3.6, 2.2, t + 1.3);
+        // The name, a gold rule fading out under it, and the stage and wins in small capitals.
+        const tx = ax + r + 9,
+            room = tipX - point - tx - 4;
+        ctx.textAlign = 'left';
+        ctx.font = `700 ${tall ? 10 : 12}px ${SANS}`;
+        ctx.fillStyle = 'rgba(10,2,24,0.6)';
+        ctx.fillText(v.name, tx + 0.5, ay - 2.5, room);
+        ctx.fillStyle = '#fbf6ff';
+        ctx.fillText(v.name, tx, ay - 3, room);
+        const rule = ctx.createLinearGradient(tx, 0, tx + room, 0);
+        rule.addColorStop(0, 'rgba(255,214,120,0.85)');
+        rule.addColorStop(0.6, 'rgba(255,214,120,0.3)');
+        rule.addColorStop(1, 'rgba(255,214,120,0)');
+        ctx.fillStyle = rule;
+        ctx.fillRect(tx, ay + 0.6, room, 0.6);
+        const ly = ay + (tall ? 8.5 : 10);
+        ctx.font = `700 ${tall ? 6 : 7}px ${SANS}`;
+        /** Write a label and its gold number at x, returning where it ends. */
+        const pair = (x: number, label: string, n: string) => {
+            ctx.fillStyle = 'rgba(214,200,250,0.75)';
+            ctx.fillText(label, x, ly);
+            const nx = x + ctx.measureText(label).width + 2.5;
+            ctx.fillStyle = '#ffd86a';
+            ctx.fillText(n, nx, ly);
+            return nx + ctx.measureText(n).width;
+        };
+        const end = pair(tx, 'STAGE', String(v.stages[0]));
+        // A small diamond between the two.
+        const dx = end + 5;
+        ctx.fillStyle = 'rgba(255,214,120,0.7)';
+        ctx.beginPath();
+        ctx.moveTo(dx, ly - 4.6);
+        ctx.lineTo(dx + 1.6, ly - 3);
+        ctx.lineTo(dx, ly - 1.4);
+        ctx.lineTo(dx - 1.6, ly - 3);
         ctx.closePath();
         ctx.fill();
-        ctx.strokeStyle = goldGradient(ctx, by - 4, by + 2);
-        ctx.lineWidth = 0.6;
-        ctx.beginPath();
-        ctx.moveTo(tip - 20, by + 1.2);
-        ctx.quadraticCurveTo(tip + 30, by + 0.5, px + pw - 14, by - 4);
-        ctx.stroke();
-        const sa = -2.45;
-        ctx.fillStyle = '#fff3c9';
-        const sr = 2.4 + Math.abs(Math.sin(t * 2)) * 1.2;
-        sparkle(ctx, ax - 1 + Math.cos(sa) * (r + 6.5), ay + 0.5 + Math.sin(sa) * (r + 6.5), sr);
-        // The avatar in its gold ring.
-        this.framedAvatar(v.fairy, v.frame, ax, ay, r, t);
-        ctx.strokeStyle = goldGradient(ctx, ay - r, ay + r);
-        ctx.lineWidth = 2.6;
-        ctx.beginPath();
-        ctx.arc(ax, ay, r + 1.6, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.strokeStyle = 'rgba(70,40,10,0.6)';
-        ctx.lineWidth = 0.6;
-        ctx.beginPath();
-        ctx.arc(ax, ay, r + 3, 0, Math.PI * 2);
-        ctx.stroke();
-        // Name, then the stage reached in gold, a divider and the wins.
-        const tx = ax + r + 9;
-        ctx.textAlign = 'left';
-        ctx.font = `800 ${tall ? 11 : 13}px ${SANS}`;
-        ctx.fillStyle = '#ffffff';
-        ctx.fillText(v.name, tx, ay - 1, b.w - (tx - b.x) - 14);
-        const ly = ay + (tall ? 9 : 10);
-        ctx.font = `800 ${tall ? 7 : 8}px ${SANS}`;
-        ctx.fillStyle = '#ffd45c';
-        sparkle(ctx, tx + 2.5, ly - 3, 2.6);
-        const lv = `Stage ${v.stages[0]}`;
-        ctx.fillText(lv, tx + 7, ly);
-        const dx = tx + 7 + ctx.measureText(lv).width + 6;
-        ctx.fillStyle = 'rgba(220,200,255,0.45)';
-        ctx.fillRect(dx, ly - 7, 0.8, 8);
-        ctx.fillStyle = '#e8e0ff';
-        ctx.fillText(`${v.wins} WINS`, dx + 6, ly);
+        pair(dx + 5, 'WINS', String(v.wins));
         this.counters(v, t, W, bleed, tall);
+    }
+
+    /** A small cut gold gem at (x, y), `r` across, catching the light now and then. */
+    private headerGem(x: number, y: number, r: number, t: number): void {
+        const ctx = this.ctx;
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(x, y - r * 1.3);
+        ctx.lineTo(x + r, y);
+        ctx.lineTo(x, y + r * 1.3);
+        ctx.lineTo(x - r, y);
+        ctx.closePath();
+        ctx.fillStyle = goldGradient(ctx, y - r * 1.3, y + r * 1.3);
+        ctx.fill();
+        ctx.strokeStyle = '#2a1206';
+        ctx.lineWidth = 0.6;
+        ctx.stroke();
+        const glint = Math.max(0, Math.sin(t * 1.3)) ** 6;
+        if (glint > 0.05) {
+            ctx.fillStyle = `rgba(255,252,235,${glint})`;
+            sparkle(ctx, x, y - r * 0.2, r * 1.6 * glint + 0.5);
+        }
+        ctx.restore();
     }
 
     /**
