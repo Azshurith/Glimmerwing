@@ -14,12 +14,14 @@
 //                                     {t:'result', wins, progress, trophyDelta, unlocked, newStages, code}
 //                                     {t:'pong', at} {t:'peerLeft'}
 //
-// A game also keeps a connection of its own open while it runs: every request it makes goes over it (each a class
-// in requests/<area>/, named by its method and path), and news that can't wait comes down it:
-//   {t:'req', id, method, path, body?, token?}  {t:'res', id, status, data}  the request's answer (data.error if
+// A game also keeps a connection of its own open from the moment the player logs in: logging in makes it the
+// player's session, every request they make goes over it (each a class in requests/<area>/, named by its method
+// and path), and news that can't wait comes down it:
+//   {t:'login', id, token?, where, resume?}     {t:'res', id, status, data: {token?, me}}  (a new guest's token)
+//   {t:'req', id, method, path, body?}           {t:'res', id, status, data}  the request's answer (data.error if
 //                                                                              status is 400 or more)
-//   {t:'live', token, where}          {t:'friends'}                   the friend list changed: fetch it again
-//   {t:'where', where}                {t:'presence', id, status, seen} a friend or guildmate came, went or moved
+//   {t:'where', where}                {t:'friends'}                   the friend list changed: fetch it again
+//                                     {t:'presence', id, status, seen} a friend or guildmate came, went or moved
 //                                     {t:'chat', channel, message}    a new message in World or guild chat
 //                                     {t:'dm', from, message}         a friend sent a private message
 import { createHash } from 'node:crypto';

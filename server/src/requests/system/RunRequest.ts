@@ -23,10 +23,13 @@ function fits(r: RequestRegistration, body: unknown): boolean {
     return JSON.stringify(body).length <= Math.max(2, LIMITS[size]);
 }
 
-/** The player a request's token names (looked up once per connection and token), or a 401 (503 without a database). */
+/**
+ * Who's asking: the player logged in on this connection (requests/account/Login.ts), or the one a request's own
+ * token names (looked up once per connection and token); else a 401 (503 without a database).
+ */
 async function asker(conn: Connection, services: Services, token: unknown): Promise<PlayerRef> {
     if (!services.store) throw new HttpError(503, 'No database');
-    if (typeof token === 'string' && token === conn.token && conn.asker) return conn.asker;
+    if (conn.asker && (token === undefined || token === conn.token)) return conn.asker;
     const p = await playerForToken(services.store, token);
     if (!p) throw new HttpError(401, 'Unknown player');
     conn.token = token as string;
@@ -35,7 +38,7 @@ async function asker(conn: Connection, services: Services, token: unknown): Prom
 }
 
 /**
- * Any request the game makes, over its WebSocket (`{t:'req', id, method, path, body?, token?}`): the request
+ * Any request the game makes once logged in, over its WebSocket (`{t:'req', id, method, path, body?}`): the request
  * registered for that method and path answers it, as `{t:'res', id, status, data}`, exactly as it would over HTTP.
  */
 export class RunRequest implements ISocketRequest {

@@ -132,7 +132,7 @@ export class Account {
         return this.stored?.id ?? null;
     }
 
-    /** The account's token, sent when going online so the server counts the match for this player. */
+    /** The account's token, sent with an online match's pairing so the server counts the match for this player. */
     get token(): string | null {
         return this.stored?.token ?? null;
     }
@@ -148,14 +148,16 @@ export class Account {
     }
 
     /**
-     * Meet the server: make a guest if this browser has none, then take its progress (it decides that) and
-     * whichever copy of the settings is newer, and send the games waiting here. Resolves empty when there's no
-     * server or it can't be reached: the game plays on from this browser's copies.
+     * Log in over the game's socket (the player being `where`), a new guest if this browser has no account yet, then
+     * take the server's progress (it decides that) and whichever copy of the settings is newer, and send the games
+     * waiting here. From then on the socket is the player's session: every request goes over it, news comes down it
+     * and friends see them online. Resolves empty when there's no server or it can't be reached: the game plays on
+     * from this browser's copies.
      */
-    async start(settings: SyncedSettings): Promise<SyncResult> {
+    async start(settings: SyncedSettings, where: FriendStatus): Promise<SyncResult> {
         if (!this.base) return {};
         try {
-            const me = await this.me();
+            const me = await this.login(where);
             this.online = true;
             this.rank = me.endless;
             if (me.look) {
@@ -184,27 +186,17 @@ export class Account {
         return server && server.savedAt > localAt ? server : null;
     }
 
-    /** Who the server says this browser is, making a guest first if it has none (or its token is unknown). */
-    private async me(): Promise<MeResponse> {
-        if (this.stored) {
-            try {
-                return await apiCall<MeResponse>('GET', '/me', undefined, this.stored.token);
-            } catch (e) {
-                if (!(e instanceof ApiError && e.status === 401)) throw e;
-            }
+    /** Log in with this browser's token: the server says who it is, making a guest if it has none (or it's unknown). */
+    private async login(where: FriendStatus): Promise<MeResponse> {
+        link.onNews = m => this.news(m);
+        const got = await link.login(this.stored?.token ?? null, where);
+        if (got.token) {
+            // A new account starts from nothing: the server keeps the record from here on.
+            this.stored = { id: got.me.id, name: got.me.name, token: got.token };
+            writeStore(ACCOUNT_KEY, this.stored);
+            this.stamps = { settingsAt: 0 };
         }
-        this.stored = await apiCall<StoredAccount>('POST', '/guest', {});
-        writeStore(ACCOUNT_KEY, this.stored);
-        this.stamps = { settingsAt: 0 };
-        // A new account starts from nothing: the server keeps the record from here on.
-        return {
-            id: this.stored.id,
-            name: this.stored.name,
-            progress: null,
-            settings: null,
-            endless: null,
-            look: { ...DEFAULT_LOOK },
-        };
+        return got.me;
     }
 
     /**
@@ -217,7 +209,7 @@ export class Account {
         writeStore(LOOK_KEY, look);
         if (!this.base || !this.stored) return null;
         try {
-            this.look = await apiCall<PlayerLook>('PUT', '/me/look', look, this.stored.token);
+            this.look = await apiCall<PlayerLook>('PUT', '/me/look', look);
             writeStore(LOOK_KEY, this.look);
             return null;
         } catch (e) {
@@ -241,7 +233,7 @@ export class Account {
         clearTimeout(this.timer);
         this.timer = window.setTimeout(() => {
             const body = { data: this.latest, savedAt: this.stamps.settingsAt };
-            apiCall('PUT', '/me/settings', body, this.stored!.token).catch((e: unknown) =>
+            apiCall('PUT', '/me/settings', body).catch((e: unknown) =>
                 console.warn("Couldn't save settings to the server.", e),
             );
         }, SEND_DELAY);
@@ -272,7 +264,7 @@ export class Account {
 
     /** Post one game to the server. */
     private send(replay: ReplayData): Promise<ResultResponse> {
-        return apiCall<ResultResponse>('POST', '/results', { replay }, this.stored!.token);
+        return apiCall<ResultResponse>('POST', '/results', { replay });
     }
 
     /** Take on what the server answered for a game: its progress, and an Endless run's rank. */
@@ -322,7 +314,7 @@ export class Account {
         if (!this.base || !this.stored) return null;
         try {
             writeStore(PENDING_KEY, []);
-            const r = await apiCall<{ progress: Progress }>('POST', '/me/reset', {}, this.stored.token);
+            const r = await apiCall<{ progress: Progress }>('POST', '/me/reset', {});
             return r.progress;
         } catch {
             return null;
@@ -332,13 +324,13 @@ export class Account {
     /** The player's replays on the server, newest first (empty when there's no server). */
     async listReplays(): Promise<ReplaySummary[]> {
         if (!this.base || !this.stored) return [];
-        return apiCall<ReplaySummary[]>('GET', '/me/replays?limit=30', undefined, this.stored.token);
+        return apiCall<ReplaySummary[]>('GET', '/me/replays?limit=30');
     }
 
     /** The player's match history on the server, newest first, each game with its replay's code (empty with none). */
     async history(): Promise<HistoryEntry[]> {
         if (!this.base || !this.stored) return [];
-        return apiCall<HistoryEntry[]>('GET', '/me/history?limit=50', undefined, this.stored.token);
+        return apiCall<HistoryEntry[]>('GET', '/me/history?limit=50');
     }
 
     /** Fetch a replay by its share code (anyone's). */
@@ -376,12 +368,7 @@ export class Account {
             if (board === 'guild') this.guildRanking = await apiCall<GuildListResponse>('GET', '/guilds/top?limit=100');
             else {
                 if (!this.stored) throw new Error('No player yet');
-                const r = await apiCall<RankingResponse>(
-                    'GET',
-                    `/me/ranking?limit=100&board=${board}`,
-                    undefined,
-                    this.stored.token,
-                );
+                const r = await apiCall<RankingResponse>('GET', `/me/ranking?limit=100&board=${board}`);
                 if (board === 'friends') this.friendsRanking = r;
                 else this.ranking = r;
             }
@@ -400,7 +387,7 @@ export class Account {
             return;
         }
         try {
-            this.friends = await apiCall<FriendsResponse>('GET', '/me/friends', undefined, this.stored.token);
+            this.friends = await apiCall<FriendsResponse>('GET', '/me/friends');
             this.friendsFailed = false;
         } catch {
             this.friendsFailed = !this.friends;
@@ -414,7 +401,7 @@ export class Account {
     async friendCall<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {
         if (!this.base || !this.stored) throw new Error('Friends need the game server');
         try {
-            const r = await apiCall<T>(method, `/me${path}`, body, this.stored.token);
+            const r = await apiCall<T>(method, `/me${path}`, body);
             await this.refreshFriends();
             return r;
         } catch (e) {
@@ -434,7 +421,7 @@ export class Account {
             return;
         }
         try {
-            this.guild = await apiCall<GuildMeResponse>('GET', '/me/guild', undefined, this.stored.token);
+            this.guild = await apiCall<GuildMeResponse>('GET', '/me/guild');
             this.guildFailed = false;
         } catch {
             this.guildFailed = !this.guild;
@@ -448,7 +435,7 @@ export class Account {
     async guildCall<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {
         if (!this.base || !this.stored) throw new Error('Guilds need the game server');
         try {
-            const r = await apiCall<T>(method, `/me/guild${path}`, body, this.stored.token);
+            const r = await apiCall<T>(method, `/me/guild${path}`, body);
             await this.refreshGuild();
             return r;
         } catch (e) {
@@ -469,17 +456,6 @@ export class Account {
         return apiCall<GuildDetail>('GET', `/guilds/${id}`);
     }
 
-    /**
-     * Open the live connection to the server (the player being `where`): friends see them online at once and
-     * offline the moment the game closes, and news (requests, friends coming and going, messages) arrives at once.
-     */
-    goLive(where: FriendStatus): void {
-        if (!this.base) return;
-        link.token = () => this.token;
-        link.onNews = m => this.news(m);
-        link.start(where);
-    }
-
     /** News from the live connection. */
     private news(m: LiveNews): void {
         if (m.t === 'friends') void this.refreshFriends();
@@ -496,18 +472,10 @@ export class Account {
     }
 
     /** Tell the server where the player is (the menus, the lobby or a match), so friends see it. */
-    async checkIn(where: FriendStatus): Promise<void> {
+    checkIn(where: FriendStatus): void {
         if (!this.base || !this.stored) return;
-        // Said over the live connection as the player moves; a plain check-in (every ~25 s) only while it's down.
-        if (link.connected) {
-            link.move(where);
-            return;
-        }
-        try {
-            await apiCall('POST', '/me/presence', { where }, this.stored.token);
-        } catch {
-            /* next time */
-        }
+        // Said over the session as the player moves (and again on logging back in after a drop).
+        link.move(where);
     }
 
     /** Fetch everyone's best Endless runs. */
