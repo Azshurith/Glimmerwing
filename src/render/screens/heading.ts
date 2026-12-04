@@ -1,21 +1,19 @@
 // The winged heading at the top of every menu screen, drawn in code the one way everywhere: the screen's name in big
-// gold capitals, a feathered gold wing either side, and a gold flourish under it that thins to fine curls at its ends
-// with a glowing star-gem at its middle.
+// gold capitals with a feathered gold wing either side.
 import { TITLE } from '@/render/theme';
 
-/** The heading's proportions, in sizes (its letters' height): the gap to the wings, each wing's span and the rule's reach past them. */
+/** The heading's proportions, in sizes (its letters' height): the gap to the wings, each wing's span and a margin past them. */
 const GAP = 0.3,
     WING = 1.55,
-    REACH = 0.5;
+    REACH = 0.1;
 
 /** How far the heading reaches either side of its middle, in units of `size`, beyond half its text's width. */
 export const featherReach = (wings = 1): number => (GAP + WING + REACH) * wings;
 
 /**
  * A screen's heading, centred on (cx, y), the middle of its letters, `size` high: the name in gold capitals (a dark
- * edge, a soft warm glow), a feathered wing either side, and the flourish with its gem under it. `wings` below 1 draws
- * the wings and flourish smaller and closer for a long heading on a narrow screen; `maxW`, when given, scales the
- * whole heading down to fit that width. `t` makes the gem twinkle.
+ * edge, a soft warm glow) with a feathered wing either side. `wings` below 1 draws the wings smaller and closer for a
+ * long heading on a narrow screen; `maxW`, when given, scales the whole heading down to fit that width.
  */
 export function featherTitle(
     ctx: CanvasRenderingContext2D,
@@ -23,7 +21,6 @@ export function featherTitle(
     cx: number,
     y: number,
     size: number,
-    t: number,
     wings = 1,
     maxW = Infinity,
 ): void {
@@ -47,17 +44,10 @@ export function featherTitle(
     ctx.beginPath();
     ctx.ellipse(cx, y + s * 0.1, half, s * 1.1, 0, 0, Math.PI * 2);
     ctx.fill();
-    flourish(ctx, cx, y + s * 0.62, half, s, wings, t);
     for (const dir of [-1, 1])
         featherWing(ctx, cx + dir * (tw / 2 + s * GAP * wings), y + s * 0.18, s * WING * wings, dir);
     letters(ctx, text, cx, y, s);
     ctx.restore();
-}
-
-/** The heading inside box `b` (x, y, w, h) of whatever units the caller draws in: as big as fits, centred. */
-export function featherTitleIn(ctx: CanvasRenderingContext2D, text: string, b: readonly number[], t: number): void {
-    const [x, y, w, h] = b;
-    featherTitle(ctx, text, x + w / 2, y + h * 0.42, h * 0.46, t, 1, w);
 }
 
 /** The name: a dark drop and edge, then gold from pale at the top through deep amber, glowing softly. */
@@ -155,80 +145,5 @@ function featherWing(ctx: CanvasRenderingContext2D, x: number, y: number, span: 
     ctx.moveTo(0.06, -0.02);
     ctx.bezierCurveTo(0.22, -0.26, 0.6, -0.44, 0.94, -0.46);
     ctx.stroke();
-    ctx.restore();
-}
-
-/**
- * The flourish under the name at height `y`, reaching `half` either side of `cx`: a gold line thickest at the middle,
- * thinning to curls that lift at its ends, little spurs either side of the middle and a glowing four-pointed gem on it.
- */
-function flourish(
-    ctx: CanvasRenderingContext2D,
-    cx: number,
-    y: number,
-    half: number,
-    s: number,
-    wings: number,
-    t: number,
-): void {
-    const th = s * 0.065,
-        lift = s * 0.22 * wings;
-    ctx.save();
-    const g = ctx.createLinearGradient(0, y - lift, 0, y + th);
-    g.addColorStop(0, '#fff3c0');
-    g.addColorStop(0.5, '#ffc94a');
-    g.addColorStop(1, '#c0700f');
-    ctx.fillStyle = g;
-    ctx.shadowColor = 'rgba(255,170,60,0.6)';
-    ctx.shadowBlur = s * 0.35;
-    // Each half: from the middle (thick) out to a point that curls up at the end.
-    ctx.beginPath();
-    for (const dir of [-1, 1]) {
-        const ex = cx + dir * half,
-            ey = y - lift;
-        ctx.moveTo(cx, y - th);
-        ctx.bezierCurveTo(cx + dir * half * 0.5, y - th * 0.6, cx + dir * half * 0.85, y, ex, ey);
-        ctx.bezierCurveTo(cx + dir * half * 0.84, y + th * 0.5, cx + dir * half * 0.5, y + th * 0.7, cx, y + th);
-        ctx.closePath();
-    }
-    ctx.fill();
-    ctx.shadowColor = 'transparent';
-    // Spurs either side of the gem, pointing out along the line.
-    for (const dir of [-1, 1]) {
-        const x0 = cx + dir * s * 0.32;
-        ctx.beginPath();
-        ctx.moveTo(x0, y - th * 2.2);
-        ctx.lineTo(x0 + dir * s * 0.75, y);
-        ctx.lineTo(x0, y + th * 2.2);
-        ctx.closePath();
-        ctx.fill();
-    }
-    // The gem: a glow, a tall four-pointed star in gold, a bright core.
-    const pulse = 0.85 + 0.15 * Math.sin(t * 2.4);
-    const glow = ctx.createRadialGradient(cx, y, 0, cx, y, s * 0.9);
-    glow.addColorStop(0, `rgba(255,230,150,${0.65 * pulse})`);
-    glow.addColorStop(1, 'rgba(255,170,60,0)');
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(cx, y, s * 0.9, 0, Math.PI * 2);
-    ctx.fill();
-    const star = (rx: number, ry: number, k: number) => {
-        ctx.beginPath();
-        ctx.moveTo(cx, y - ry);
-        ctx.quadraticCurveTo(cx + rx * k, y - ry * k, cx + rx, y);
-        ctx.quadraticCurveTo(cx + rx * k, y + ry * k, cx, y + ry);
-        ctx.quadraticCurveTo(cx - rx * k, y + ry * k, cx - rx, y);
-        ctx.quadraticCurveTo(cx - rx * k, y - ry * k, cx, y - ry);
-        ctx.closePath();
-    };
-    star(s * 0.3, s * 0.44, 0.18);
-    ctx.strokeStyle = '#3a1406';
-    ctx.lineWidth = Math.max(0.5, s * 0.05);
-    ctx.stroke();
-    ctx.fillStyle = g;
-    ctx.fill();
-    star(s * 0.12, s * 0.19 * pulse, 0.2);
-    ctx.fillStyle = '#fffbe6';
-    ctx.fill();
     ctx.restore();
 }

@@ -314,7 +314,7 @@ export function ornateScreen(
  * Just the winged heading of `ornateScreen`, for a screen that paints its own background: the same heading, at the
  * same size and height, on every menu screen (`featherTitle`).
  */
-export function ornateTitle(ctx: CanvasRenderingContext2D, title: string, W: number, t: number, tall: boolean): void {
+export function ornateTitle(ctx: CanvasRenderingContext2D, title: string, W: number, _t: number, tall: boolean): void {
     if (!title) return;
     // Centred. On a phone the page's Back tab takes the top-left corner (about a quarter of the width): a heading
     // too long to keep clear of it centred moves into the room right of it, and there its wings narrow first, then
@@ -337,7 +337,7 @@ export function ornateTitle(ctx: CanvasRenderingContext2D, title: string, W: num
             } else wings = Math.max(0.45, Math.min(1, (room - tw) / reach));
         }
     }
-    featherTitle(ctx, title, cx, y, size, t, wings);
+    featherTitle(ctx, title, cx, y, size, wings);
 }
 
 /** How the key hints along every screen's foot are placed: canvas pixels to a view unit, set by the renderer each frame. */
