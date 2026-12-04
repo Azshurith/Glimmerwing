@@ -92,6 +92,19 @@ export class FriendsStore {
         return Number(r?.n ?? 0);
     }
 
+    /** Who sees where player `id` is: their friends and the rest of their guild. */
+    async watchers(id: number): Promise<number[]> {
+        const r = await this.rows<{ id: number | string }>(
+            `SELECT f.friend_id AS id FROM players_friends f
+             WHERE f.player_id = ? AND f.status = 'accepted' AND f.deleted_at IS NULL
+             UNION SELECT o.player_id FROM guilds_members m
+             JOIN guilds_members o ON o.guild_id = m.guild_id AND o.deleted_at IS NULL AND o.player_id <> m.player_id
+             WHERE m.player_id = ? AND m.deleted_at IS NULL`,
+            [id, id],
+        );
+        return r.map(x => Number(x.id));
+    }
+
     /** Whether two players are friends. */
     async areFriends(a: number, b: number): Promise<boolean> {
         return (await this.row(a, b)) === 'accepted';

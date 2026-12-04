@@ -14,15 +14,22 @@
 //                                     {t:'end', n, steps, winner, wins}
 //                                     {t:'result', wins, progress, trophyDelta, unlocked, newStages, code}
 //                                     {t:'pong', at} {t:'peerLeft'}
+//
+// A game also keeps a connection of its own open while it runs, for news that can't wait (presence.ts):
+//   {t:'live', token, where}          {t:'friends'}                   the friend list changed: fetch it again
+//   {t:'where', where}                {t:'presence', id, status, seen} a friend or guildmate came, went or moved
+//                                     {t:'dm', from}                  a friend sent a private message
 import { createHash } from 'node:crypto';
 import type { IncomingMessage, Server } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { playerForToken } from './api';
 import type { Catalog } from './catalog';
+import { liveAt, liveGone } from './presence';
 import type { PlayerRef, Store } from './store';
 import type { Turns } from './turns';
 import { OnlineMatch } from '@/server/online';
 import type { OnlineHooks, Seat } from '@/server/online';
+import type { FriendStatus } from '@/types';
 
 const MAX_MSG = 64 * 1024;
 /** An unanswered friend room expires after 10 minutes. */
@@ -42,6 +49,8 @@ interface Conn {
     player?: PlayerRef | null;
     match: OnlineMatch | null;
     seat: 0 | 1;
+    /** Whether this is a game's live connection (news and presence), not one for playing. */
+    live: boolean;
 }
 
 /** A message from a browser (anything: it's checked as it's used). */
@@ -52,6 +61,11 @@ export interface RelayDeps {
     store: Store | null;
     turns: Turns;
     catalog: Catalog;
+}
+
+/** Where a live connection says its player is (anything else counts as the menus). */
+function whereOf(w: unknown): FriendStatus {
+    return w === 'lobby' || w === 'match' ? w : 'online';
 }
 
 /** A WebSocket frame. */
@@ -78,6 +92,8 @@ export class Relay {
     private rooms = new Map<string, { host: Conn; v: string; at: number }>();
     private matches = new Set<OnlineMatch>();
     private timers: NodeJS.Timeout[] = [];
+    /** Each player's live connections, to send them news. */
+    private lives = new Map<number, Set<Conn>>();
     private hooks: OnlineHooks;
 
     constructor(
@@ -126,7 +142,9 @@ export class Relay {
 
     /** How many are connected, waiting and hosting (for /health). */
     get counts() {
-        return { players: this.clients.size, waiting: this.queue.size, rooms: this.rooms.size };
+        let playing = 0;
+        for (const c of this.clients) if (!c.live) playing++;
+        return { players: playing, live: this.lives.size, waiting: this.queue.size, rooms: this.rooms.size };
     }
 
     /** Stop the clocks. */
@@ -158,11 +176,17 @@ export class Relay {
             closed: false,
             match: null,
             seat: 0,
+            live: false,
         };
         this.clients.add(c);
         socket.on('data', (d: Buffer) => this.onData(c, d));
         socket.on('close', () => this.drop(c));
         socket.on('error', () => this.drop(c));
+    }
+
+    /** Send news to every live connection of the players `ids`. */
+    notify(ids: Iterable<number>, msg: object): void {
+        for (const id of new Set(ids)) for (const c of this.lives.get(id) ?? []) this.send(c, msg);
     }
 
     /** Send a message. */
@@ -256,7 +280,24 @@ export class Relay {
             case 'leave':
                 this.leave(c);
                 return;
+            case 'live':
+                void this.identify(c, m.token).then(() => this.goLive(c, m.where));
+                return;
+            case 'where':
+                if (c.live && c.player) liveAt(c.player.id, c, whereOf(m.where));
+                return;
         }
+    }
+
+    /** A game's live connection said who it is: keep it to send them news, and they're online while it's open. */
+    private goLive(c: Conn, where: unknown): void {
+        if (c.closed || !c.player || c.live) return;
+        const id = c.player.id;
+        c.live = true;
+        let mine = this.lives.get(id);
+        if (!mine) this.lives.set(id, (mine = new Set()));
+        mine.add(c);
+        liveAt(id, c, whereOf(where));
     }
 
     /** Who a connection belongs to, from the account token it sent. */
@@ -350,6 +391,12 @@ export class Relay {
         if (c.closed) return;
         c.closed = true;
         this.leave(c);
+        if (c.live && c.player) {
+            const mine = this.lives.get(c.player.id);
+            mine?.delete(c);
+            if (!mine?.size) this.lives.delete(c.player.id);
+            liveGone(c.player.id, c);
+        }
         this.clients.delete(c);
         c.socket.destroy();
     }

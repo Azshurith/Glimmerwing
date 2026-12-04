@@ -167,6 +167,11 @@ export class Store {
         return { id: p.id, name: p.name };
     }
 
+    /** Note that a player was just here (they've closed the game: friends see how long ago). */
+    async touch(id: number): Promise<void> {
+        await this.players.update({ id }, { seenAt: new Date() });
+    }
+
     /** What a player wears in chat. */
     async lookOf(id: number): Promise<PlayerLook> {
         const p = await this.players.findOne({ where: { id } });

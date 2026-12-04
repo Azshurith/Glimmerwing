@@ -1754,6 +1754,7 @@ export class Game {
         if (kept) useServerArt(kept.art, this.account.apiBase);
         this.refreshCatalog();
         const got = await this.account.start(this.synced());
+        this.account.goLive(this.presence);
         if (got.progress) this.adoptProgress(got.progress);
         if (got.settings) {
             const s = got.settings.settings;

@@ -21,7 +21,8 @@
 //                                                             the player and their friends only)
 //   GET  /api/me/replays?limit=                            -> [replay summary]
 //   POST /api/chat/world           {body}                  -> message   (cleaned and masked; 429 if too fast)
-//   POST /api/me/presence          {where}                 -> {ok}      (online | lobby | match; every ~25 s)
+//   POST /api/me/presence          {where}                 -> {ok}      (online | lobby | match; every ~25 s, for a
+//                                                             game without a live connection: see presence.ts)
 //   GET  /api/me/friends                                   -> {code, friends, incoming, outgoing, blocked, …}
 //   POST /api/me/friends           {query}                 -> {result, name}  (a name or friend code: asks them)
 //   POST /api/me/friends/<id>/accept|decline|cancel|gift|block                    -> {ok} ({stardust} for a gift)
@@ -81,6 +82,8 @@ export interface ApiDeps {
     verifier: Verifier | null;
     catalog: Catalog;
     turns: Turns;
+    /** Send news to the players' open games at once (the relay's live connections). */
+    notify: (ids: number[], msg: object) => void;
 }
 
 /** SHA-256 of a token, as stored. */
@@ -146,7 +149,7 @@ export async function playerForToken(store: Store, token: unknown): Promise<Play
 }
 
 /** The /api router. */
-export function apiRouter({ store, friends, guilds, verifier, catalog, turns }: ApiDeps): Router {
+export function apiRouter({ store, friends, guilds, verifier, catalog, turns, notify }: ApiDeps): Router {
     const api = express.Router();
     /** Guests made per address in the current hour, and games sent per player. */
     const made = new Map<string, number>();
@@ -428,6 +431,7 @@ export function apiRouter({ store, friends, guilds, verifier, catalog, turns }: 
         const f = social(),
             found = await f.find(q);
         res.status(201).json(await f.request(me(res).id, found.id, found.name));
+        notify([found.id], { t: 'friends' });
     });
     api.post('/me/friends/:id/:action', async (req, res) => {
         const f = social(),
@@ -449,19 +453,23 @@ export function apiRouter({ store, friends, guilds, verifier, catalog, turns }: 
                 break;
             case 'gift':
                 res.json(await f.gift(id, them));
+                notify([them], { t: 'friends' });
                 return;
             default:
                 throw new HttpError(404, 'Not found');
         }
         res.json({ ok: true });
+        notify([them], { t: 'friends' });
     });
     api.put('/me/friends/:id/favorite', small, async (req, res) => {
         await social().favorite(me(res).id, other(req), !!body(req).favorite);
         res.json({ ok: true });
     });
     api.delete('/me/friends/:id', async (req, res) => {
-        await social().remove(me(res).id, other(req));
+        const them = other(req);
+        await social().remove(me(res).id, them);
         res.json({ ok: true });
+        notify([them], { t: 'friends' });
     });
     api.delete('/me/blocks/:id', async (req, res) => {
         await social().unblock(me(res).id, other(req));
@@ -546,7 +554,9 @@ export function apiRouter({ store, friends, guilds, verifier, catalog, turns }: 
         const text = cleanChat(body(req).body);
         if (!text) throw new HttpError(400, `Say something (up to ${CHAT_MAX} characters)`);
         pace(p.id);
-        res.status(201).json(await social().send(p.id, other(req), channel, text));
+        const them = other(req);
+        res.status(201).json(await social().send(p.id, them, channel, text));
+        notify([them], { t: 'dm', from: p.id });
     });
     api.get('/me/replays', async (req, res) => {
         res.json(await db().listReplays(me(res).id, limitOf(req, 20, 200)));
