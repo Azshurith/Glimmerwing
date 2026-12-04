@@ -13,6 +13,7 @@ import {
     friendRows,
     inTile,
     LOBBY_NAV,
+    LOBBY_QUICK,
     lobbyLayout,
     roadAt,
     roadGeometry,
@@ -312,7 +313,6 @@ export class Game {
     private lobbyMode = 1;
     private lobbyFocus: LobbyFocus = 'mode';
     private lobbyNav = 0;
-    private friendsOpen = false;
     /** Which of the open stages the lobby's island shows (null: the furthest). */
     private lobbyStage: number | null = null;
     /** Whether the mode picker is open over the lobby (the PLAY button opens it). */
@@ -2040,8 +2040,7 @@ export class Game {
             return;
         }
         if (pr.has('Escape')) {
-            if (this.friendsOpen) this.friendsOpen = false;
-            else this.phase = 'title';
+            this.phase = 'title';
             this.ui('tick');
             return;
         }
@@ -2051,11 +2050,11 @@ export class Game {
             void this.account.refreshFriends();
             void this.account.refreshGuild();
         }
-        if (tap && !this.chatOpen && (lay.friendsTab === null || this.friendsOpen) && inBox(tap, lay.friends)) {
-            const button = friendButtons(lay.friends).findIndex(b => inBox(tap, b));
-            const onLine = friendRows(lay.friends, this.lobbyFriends().length).some(b => inBox(tap, b));
+        const panel = lay.friends;
+        if (tap && !this.chatOpen && panel && inBox(tap, panel)) {
+            const button = friendButtons(panel).findIndex(b => inBox(tap, b));
+            const onLine = friendRows(panel, this.lobbyFriends().length).some(b => inBox(tap, b));
             if (button >= 0 || onLine) {
-                this.friendsOpen = false;
                 this.openFriends(button >= 0 ? (['list', 'add', 'requests'] as const)[button] : 'list');
                 this.ui('ok');
                 return;
@@ -2064,18 +2063,6 @@ export class Game {
         if (pr.has('KeyT') || (tap && !this.chatOpen && inBox(tap, lay.ticker))) {
             this.setChatOpen(!this.chatOpen);
             return;
-        }
-        if (tap && lay.friendsTab) {
-            if (!this.friendsOpen && inBox(tap, lay.friendsTab)) {
-                this.friendsOpen = true;
-                this.ui('tick');
-                return;
-            }
-            if (this.friendsOpen && !inBox(tap, lay.friends)) {
-                this.friendsOpen = false;
-                this.ui('tick');
-                return;
-            }
         }
         const was = [this.lobbyMode, this.lobbyNav, this.lobbyFocus].join();
         const left = ['ArrowLeft', 'KeyA'].some(k => pr.has(k)),
@@ -2126,7 +2113,15 @@ export class Game {
             this.openProfile('record');
             return;
         }
-        if ((tap && lay.quick.some(b => inBox(tap, b))) || pr.has('KeyL')) {
+        // The quick buttons beside the plate: RANKING, and on a phone FRIENDS (the whole Friends screen).
+        const quick = tap ? lay.quick.findIndex(b => inBox(tap, b)) : -1;
+        if (quick >= 0 && LOBBY_QUICK[quick].id === 'friends') {
+            this.ui('ok');
+            this.setChatOpen(false);
+            this.openFriends();
+            return;
+        }
+        if (quick >= 0 || pr.has('KeyL')) {
             this.ui('ok');
             this.setChatOpen(false);
             this.openRanking();
@@ -3259,7 +3254,6 @@ export class Game {
                         mapName: mapById(this.lobbyMap)?.name ?? '',
                         chat: this.chatLines,
                         chatOpen: this.chatOpen,
-                        friendsOpen: this.friendsOpen,
                         friends: this.lobbyFriends(),
                         friendsOnline: (this.account.friends?.friends ?? []).filter(f => f.status !== 'offline').length,
                         friendsTotal: this.account.friends?.friends.length ?? 0,
