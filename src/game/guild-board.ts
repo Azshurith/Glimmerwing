@@ -23,7 +23,7 @@ import type {
     GuildView,
     Layout,
 } from '@/types';
-import { COOP_EXP, guildSkill } from '@/data/guild-skills';
+import { COOP_EXP, GUILD_SKILLS, guildSkill } from '@/data/guild-skills';
 
 /** The pages down the left for a member, a guildless player, and the banner builder's parts. */
 const MEMBER_PAGES: GuildPage[] = ['home', 'members', 'skills', 'ranking', 'quests', 'benefits', 'settings'];
@@ -104,6 +104,12 @@ export class GuildBoard {
         private ui: (s: 'tick' | 'ok') => void,
         private chat: () => void,
     ) {}
+
+    /** The guild skills as the server's catalog has them (the bundled ones until it's said). */
+    private get skillDefs() {
+        const defs = this.mine?.skillDefs;
+        return defs?.length ? defs : GUILD_SKILLS;
+    }
 
     /** The player's guild, if they're in one. */
     private get mine() {
@@ -470,7 +476,7 @@ export class GuildBoard {
                 '/cooperate',
                 { times: 1 },
             );
-            const name = guildSkill(r.code)?.name ?? 'The skill';
+            const name = guildSkill(r.code, this.skillDefs)?.name ?? 'The skill';
             if (r.level > before) this.say(`${name} reached Lv. ${r.level}!`, true);
             else this.say(`+${r.done * COOP_EXP} EXP to ${name}`, true);
             this.ui('ok');
@@ -543,10 +549,15 @@ export class GuildBoard {
                 } else if (a === 'focus') {
                     const code = this.skill;
                     if (code)
-                        await this.call('PUT', '/focus', { skill: code }, `${guildSkill(code)?.name} is the focus now`);
+                        await this.call(
+                            'PUT',
+                            '/focus',
+                            { skill: code },
+                            `${guildSkill(code, this.skillDefs)?.name} is the focus now`,
+                        );
                     return;
                 } else if (a === 'window') return;
-                else if (guildSkill(a)) {
+                else if (guildSkill(a, this.skillDefs)) {
                     this.skill = a as GuildSkillCode;
                     this.focus = 'skill:coop';
                 }

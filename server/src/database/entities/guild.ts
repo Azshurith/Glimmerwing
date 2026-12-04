@@ -1,8 +1,7 @@
 import { Column, Entity, PrimaryGeneratedColumn } from 'typeorm';
-import { Timestamped, asJson, asNumber } from './columns';
-import type { GuildBanner } from '@/types';
+import { Timestamped, asNumber } from './columns';
 
-/** A guild: its name, tag, motto, notice, leader, banner, whether anyone may join at once, and its XP. */
+/** A guild: its name, tag, motto, notice, leader, whether anyone may join at once, its XP and its focus skill. */
 @Entity('guilds')
 export class GuildRow extends Timestamped {
     @PrimaryGeneratedColumn({ type: 'int', unsigned: true })
@@ -23,9 +22,6 @@ export class GuildRow extends Timestamped {
     @Column({ name: 'leader_id', type: 'int', unsigned: true })
     leaderId!: number;
 
-    @Column({ type: 'longtext', transformer: asJson })
-    banner!: GuildBanner;
-
     @Column({ name: 'is_open', type: 'tinyint', width: 1, default: 1 })
     isOpen!: number;
 
@@ -33,8 +29,8 @@ export class GuildRow extends Timestamped {
     xp!: number;
 
     /** The skill the leader or an officer has made the guild's focus (the one members cooperate on). */
-    @Column({ name: 'focus_skill', type: 'varchar', length: 24, nullable: true, default: 'expansion' })
-    focusSkill!: string | null;
+    @Column({ name: 'focus_skill_id', type: 'int', unsigned: true, nullable: true })
+    focusSkillId!: number | null;
 }
 
 /** A player in a guild (one row per player, reused when they join another): their role and the XP they've brought. */
@@ -49,8 +45,9 @@ export class GuildMemberRow extends Timestamped {
     @Column({ name: 'player_id', type: 'int', unsigned: true })
     playerId!: number;
 
-    @Column({ type: 'enum', enum: ['leader', 'officer', 'member'], default: 'member' })
-    role!: 'leader' | 'officer' | 'member';
+    /** Their role: a types_roles row (leader, officer or member). */
+    @Column({ name: 'role_id', type: 'int', unsigned: true })
+    roleId!: number;
 
     @Column({ type: 'bigint', unsigned: true, default: 0, transformer: asNumber })
     contributed!: number;
@@ -97,8 +94,8 @@ export class GuildSkillRow extends Timestamped {
     @Column({ name: 'guild_id', type: 'int', unsigned: true })
     guildId!: number;
 
-    @Column({ type: 'varchar', length: 24 })
-    code!: string;
+    @Column({ name: 'skill_id', type: 'int', unsigned: true })
+    skillId!: number;
 
     @Column({ type: 'int', unsigned: true, default: 0 })
     level!: number;
@@ -138,6 +135,31 @@ export class GuildQuestRow extends Timestamped {
     @Column({ type: 'date' })
     week!: string;
 
-    @Column({ type: 'varchar', length: 16 })
-    code!: string;
+    @Column({ name: 'quest_id', type: 'int', unsigned: true })
+    questId!: number;
+}
+
+/** A guild's banner: its cloth's shape, the emblem on it, its frame, a pattern and its colour (each a choice). */
+@Entity('guilds_banners')
+export class GuildBannerRow extends Timestamped {
+    @PrimaryGeneratedColumn({ type: 'int', unsigned: true })
+    id!: number;
+
+    @Column({ name: 'guild_id', type: 'int', unsigned: true })
+    guildId!: number;
+
+    @Column({ type: 'tinyint', unsigned: true, default: 0 })
+    shape!: number;
+
+    @Column({ type: 'tinyint', unsigned: true, default: 0 })
+    emblem!: number;
+
+    @Column({ type: 'tinyint', unsigned: true, default: 1 })
+    frame!: number;
+
+    @Column({ type: 'tinyint', unsigned: true, default: 0 })
+    pattern!: number;
+
+    @Column({ type: 'tinyint', unsigned: true, default: 0 })
+    color!: number;
 }

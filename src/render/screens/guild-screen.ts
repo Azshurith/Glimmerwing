@@ -22,6 +22,7 @@ import type {
     GuildBanner,
     GuildMember,
     GuildSkillCode,
+    GuildSkillDef,
     GuildSkillState,
     GuildSummary,
     GuildView,
@@ -31,12 +32,12 @@ import {
     COOP_COST,
     COOP_EXP,
     GUILD_SKILLS,
+    skillValue,
     guildSkill,
     skillExpFor,
     skillLevels,
     skillOpen,
 } from '@/data/guild-skills';
-import type { GuildSkillDef } from '@/data/guild-skills';
 import { drawBanner, emblem } from './banner';
 import { roundRect } from './emblems';
 import { shine } from './kit';
@@ -2495,6 +2496,9 @@ function swordsIcon(ctx: CanvasRenderingContext2D, x: number, y: number, s: numb
 
 // ---- skills ----------------------------------------------------------------------------------------------------
 
+/** The guild's skills as the server's catalog has them (the bundled ones until it's said). */
+const skillDefsOf = (v: GuildView): GuildSkillDef[] => (v.mine?.skillDefs.length ? v.mine.skillDefs : GUILD_SKILLS);
+
 /** Each skill's picture, `s` across centred on (x, y). */
 function skillIcon(ctx: CanvasRenderingContext2D, code: GuildSkillCode, x: number, y: number, s: number): void {
     switch (code) {
@@ -2556,7 +2560,7 @@ function crestIcon(ctx: CanvasRenderingContext2D, x: number, y: number, s: numbe
 }
 
 /** Where each skill's node sits on the skills page, and the strip of numbers over the tree. */
-function skillBoxes(L: GuildLayout): { strip: Box; nodes: Map<GuildSkillCode, Box> } {
+function skillBoxes(L: GuildLayout, defs: GuildSkillDef[]): { strip: Box; nodes: Map<GuildSkillCode, Box> } {
     const m = L.main,
         tall = L.tall;
     const strip = { x: m.x + 30, y: m.y + 26, w: m.w - 60, h: tall ? 96 : 92 };
@@ -2565,18 +2569,19 @@ function skillBoxes(L: GuildLayout): { strip: Box; nodes: Map<GuildSkillCode, Bo
     const nodes = new Map<GuildSkillCode, Box>();
     if (tall) {
         // On a phone one node to a line, in the tree's order (left to right, top to bottom).
-        const order = [...GUILD_SKILLS].sort((a, b) => a.col - b.col || a.row - b.row);
+        const order = [...defs].sort((a, b) => a.col - b.col || a.row - b.row);
         const pitch = (bottom - top) / order.length,
             h = Math.min(210, pitch - 18);
         order.forEach((s, i) => nodes.set(s.code, { x: m.x + 30, y: top + i * pitch, w: m.w - 60, h }));
     } else {
-        // In landscape the tree as it grows: three columns, four rows, joined by elbowed lines.
-        const cols = 3,
-            gapX = Math.min(160, m.w * 0.07),
+        // In landscape the tree as it grows: its columns and rows (three and four as shipped), joined by elbowed lines.
+        const cols = Math.max(1, ...defs.map(d => d.col + 1)),
+            rows = Math.max(1, ...defs.map(d => Math.ceil(d.row + 0.5)));
+        const gapX = Math.min(160, m.w * 0.07),
             w = (m.w - 60 - gapX * (cols - 1)) / cols,
-            pitch = (bottom - top) / 4,
+            pitch = (bottom - top) / rows,
             h = Math.min(210, pitch - 30);
-        for (const s of GUILD_SKILLS)
+        for (const s of defs)
             nodes.set(s.code, {
                 x: m.x + 30 + s.col * (w + gapX),
                 y: top + s.row * pitch + (pitch - h) / 2,
@@ -2591,9 +2596,10 @@ function skillBoxes(L: GuildLayout): { strip: Box; nodes: Map<GuildSkillCode, Bo
 function skillsPage(parts: Part[], L: GuildLayout, v: GuildView): void {
     const g = v.mine!,
         tall = L.tall;
-    const { strip, nodes } = skillBoxes(L);
+    const defs = skillDefsOf(v);
+    const { strip, nodes } = skillBoxes(L, defs);
     const levels = skillLevels(g.skills);
-    const focusDef = g.focus ? guildSkill(g.focus) : undefined;
+    const focusDef = g.focus ? guildSkill(g.focus, defs) : undefined;
     parts.push({
         draw: ctx => {
             ctx.fillStyle = 'rgba(12,4,28,0.6)';
@@ -2644,10 +2650,11 @@ function skillsPage(parts: Part[], L: GuildLayout, v: GuildView): void {
     if (!tall)
         parts.push({
             draw: ctx => {
-                for (const s of GUILD_SKILLS)
+                for (const s of defs)
                     for (const n of s.needs) {
-                        const a = nodes.get(n.code)!,
-                            b = nodes.get(s.code)!;
+                        const a = nodes.get(n.code),
+                            b = nodes.get(s.code);
+                        if (!a || !b) continue;
                         const x0 = a.x + a.w,
                             y0 = a.y + a.h / 2,
                             x1 = b.x,
@@ -2665,13 +2672,14 @@ function skillsPage(parts: Part[], L: GuildLayout, v: GuildView): void {
                     }
             },
         });
-    for (const s of GUILD_SKILLS) {
+    for (const s of defs) {
         const b = nodes.get(s.code)!;
         parts.push({
             id: `skill:${s.code}`,
             box: b,
             focus: true,
-            draw: (ctx, t, on) => skillNode(ctx, b, s, g.skills, g.focus === s.code, skillOpen(s, levels), on, t, tall),
+            draw: (ctx, t, on) =>
+                skillNode(ctx, b, s, defs, g.skills, g.focus === s.code, skillOpen(s, levels), on, t, tall),
         });
     }
 }
@@ -2681,6 +2689,7 @@ function skillNode(
     ctx: CanvasRenderingContext2D,
     b: Box,
     s: GuildSkillDef,
+    defs: GuildSkillDef[],
     states: GuildSkillState[],
     focus: boolean,
     open: boolean,
@@ -2737,12 +2746,12 @@ function skillNode(
         const need =
             s.needs.length > 2
                 ? 'the skills before it'
-                : s.needs.map(n => `${guildSkill(n.code)!.name} Lv. ${n.level}`).join(', ');
+                : s.needs.map(n => `${guildSkill(n.code, defs)?.name ?? n.code} Lv. ${n.level}`).join(', ');
         text(ctx, `Needs ${need}`, tx, b.y + b.h * 0.9, b.h * 0.14, '#ffb0d8', 'left', tw, 700);
     } else
         text(
             ctx,
-            `${s.label}: ${s.value(level)}`,
+            `${s.label}: ${skillValue(s, level)}`,
             tx,
             b.y + b.h * 0.9,
             b.h * 0.14,
@@ -2777,7 +2786,8 @@ function skillNode(
 function skillWindow(parts: Part[], L: GuildLayout, v: GuildView): void {
     const g = v.mine!,
         code = v.skill!,
-        s = guildSkill(code)!,
+        defs = skillDefsOf(v),
+        s = guildSkill(code, defs)!,
         tall = L.tall,
         m = L.main;
     const levels = skillLevels(g.skills),
@@ -2796,8 +2806,10 @@ function skillWindow(parts: Part[], L: GuildLayout, v: GuildView): void {
         id: 'skill:close',
         box: { x: -10000, y: -10000, w: 30000, h: 30000 },
         draw: ctx => {
+            // Only over the main panel, inside its rounded edge.
             ctx.fillStyle = 'rgba(8,2,20,0.6)';
-            ctx.fillRect(m.x - 40, m.y - 40, m.w + 80, m.h + 80);
+            roundRect(ctx, m.x, m.y, m.w, m.h, 44);
+            ctx.fill();
         },
     });
     const cx = b.x + b.w / 2,
@@ -2829,7 +2841,7 @@ function skillWindow(parts: Part[], L: GuildLayout, v: GuildView): void {
             ctx.fillStyle = 'rgba(12,4,28,0.55)';
             roundRect(ctx, band.x, band.y, band.w, band.h, 18);
             ctx.fill();
-            text(ctx, s.blurb, cx, band.y + band.h * 0.62, band.h * 0.4, '#ffffff', 'center', band.w - 40, 700);
+            text(ctx, s.description, cx, band.y + band.h * 0.62, band.h * 0.4, '#ffffff', 'center', band.w - 40, 700);
             const lb = { x: b.x + pad + 40, y: band.y + band.h + 30 * k, w: b.w - 2 * pad - 80, h: 52 * k };
             progress(ctx, lb, level / s.max, `Lv. ${level} / ${s.max}`);
             // This level and the next.
@@ -2845,10 +2857,10 @@ function skillWindow(parts: Part[], L: GuildLayout, v: GuildView): void {
             const c1 = eff.x + eff.w * 0.6,
                 c2 = eff.x + eff.w - 30;
             text(ctx, `Lv. ${level}`, c1, r1, fs, '#ffffff', 'right', eff.w * 0.2, 800);
-            text(ctx, s.value(level), c1, r2, fs, '#ffffff', 'right', eff.w * 0.22, 800);
+            text(ctx, skillValue(s, level), c1, r2, fs, '#ffffff', 'right', eff.w * 0.22, 800);
             if (!max) {
                 text(ctx, `Lv. ${level + 1}`, c2, r1, fs, '#ffe27a', 'right', eff.w * 0.2, 900);
-                text(ctx, s.value(level + 1), c2, r2, fs, '#ffe27a', 'right', eff.w * 0.22, 900);
+                text(ctx, skillValue(s, level + 1), c2, r2, fs, '#ffe27a', 'right', eff.w * 0.22, 900);
                 for (const yy of [r1, r2]) {
                     ctx.fillStyle = '#ffc93c';
                     ctx.beginPath();
@@ -2871,7 +2883,8 @@ function skillWindow(parts: Part[], L: GuildLayout, v: GuildView): void {
             const ly = xb.y + xb.h + 56 * k;
             let line: string, hint: string;
             if (!open) {
-                line = `Opens with ${s.needs.map(n => `${guildSkill(n.code)!.name} Lv. ${n.level}`).join(' and ')}`;
+                const names = s.needs.map(n => `${guildSkill(n.code, defs)?.name ?? n.code} Lv. ${n.level}`);
+                line = `Opens with ${names.join(' and ')}`;
                 hint = 'Cooperate on the skills before it first';
             } else if (max) {
                 line = 'This skill is at its highest level';

@@ -108,3 +108,111 @@ export class Monster extends Timestamped {
     @Column({ name: 'sheet_row', type: 'tinyint', unsigned: true })
     sheetRow!: number;
 }
+
+/** A guild member's role (leader, officer, member), in rank order. */
+@Entity('types_roles')
+export class RoleType extends Timestamped {
+    @PrimaryGeneratedColumn({ type: 'int', unsigned: true })
+    id!: number;
+
+    @Column({ type: 'varchar', length: 16 })
+    code!: string;
+
+    @Column({ type: 'varchar', length: 32 })
+    name!: string;
+
+    /** Its place among the roles, highest first. */
+    @Column({ name: 'sort_order', type: 'tinyint', unsigned: true, default: 0 })
+    sortOrder!: number;
+
+    @Column({ name: 'is_enabled', type: 'boolean', default: true })
+    isEnabled!: boolean;
+}
+
+/**
+ * A guild skill: its name and words, what it gives (effect_base and effect_step a level, read as effect_label and
+ * effect_unit), its highest level and the EXP its first level takes, and its place in the tree. One that's disabled
+ * (or deleted) can't be seen or grown, and gives what it would before its first level.
+ */
+@Entity('skills')
+export class SkillRow extends Timestamped {
+    @PrimaryGeneratedColumn({ type: 'int', unsigned: true })
+    id!: number;
+
+    @Column({ type: 'varchar', length: 24 })
+    code!: string;
+
+    @Column({ type: 'varchar', length: 40 })
+    name!: string;
+
+    @Column({ type: 'varchar', length: 200, default: '' })
+    description!: string;
+
+    @Column({ name: 'effect_label', type: 'varchar', length: 32, default: '' })
+    effectLabel!: string;
+
+    @Column({ name: 'effect_unit', type: 'varchar', length: 16, default: '' })
+    effectUnit!: string;
+
+    @Column({ name: 'effect_base', type: 'int', default: 0 })
+    effectBase!: number;
+
+    @Column({ name: 'effect_step', type: 'int', default: 0 })
+    effectStep!: number;
+
+    @Column({ name: 'max_level', type: 'tinyint', unsigned: true, default: 10 })
+    maxLevel!: number;
+
+    @Column({ name: 'base_exp', type: 'int', unsigned: true, default: 300 })
+    baseExp!: number;
+
+    @Column({ name: 'tree_col', type: 'tinyint', unsigned: true, default: 0 })
+    treeCol!: number;
+
+    @Column({ name: 'tree_row', type: 'decimal', precision: 4, scale: 1, default: 0 })
+    treeRow!: string;
+
+    @Column({ name: 'is_enabled', type: 'boolean', default: true })
+    isEnabled!: boolean;
+}
+
+/** What opens a skill: another skill that must reach a level first. */
+@Entity('skills_requirements')
+export class SkillRequirementRow extends Timestamped {
+    @PrimaryGeneratedColumn({ type: 'int', unsigned: true })
+    id!: number;
+
+    @Column({ name: 'skill_id', type: 'int', unsigned: true })
+    skillId!: number;
+
+    @Column({ name: 'requires_skill_id', type: 'int', unsigned: true })
+    requiresSkillId!: number;
+
+    @Column({ type: 'tinyint', unsigned: true, default: 1 })
+    level!: number;
+}
+
+/** A weekly guild quest: what to do together, how much, and the XP it brings. One that's disabled isn't set. */
+@Entity('quests')
+export class QuestRow extends Timestamped {
+    @PrimaryGeneratedColumn({ type: 'int', unsigned: true })
+    id!: number;
+
+    @Column({ type: 'varchar', length: 16 })
+    code!: string;
+
+    @Column({ type: 'varchar', length: 60 })
+    name!: string;
+
+    @Column({ type: 'int', unsigned: true })
+    target!: number;
+
+    @Column({ type: 'int', unsigned: true })
+    xp!: number;
+
+    @Column({ name: 'sort_order', type: 'tinyint', unsigned: true, default: 0 })
+    sortOrder!: number;
+
+    @Column({ name: 'is_enabled', type: 'boolean', default: true })
+    isEnabled!: boolean;
+}

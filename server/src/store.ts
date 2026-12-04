@@ -8,7 +8,7 @@ import type { DataSource, Repository } from 'typeorm';
 import type { Catalog } from './catalog';
 import { fromJson } from './database/entities/columns';
 import { GUILD_XP } from '@/data/guilds';
-import { CRESTS, boosted, skillLevels } from '@/data/guild-skills';
+import { CRESTS, boosted, skillEffect, skillLevels } from '@/data/guild-skills';
 import { ChatRow } from './database/entities/chat';
 import { EndlessRun } from './database/entities/endless-run';
 import { MatchRow } from './database/entities/match';
@@ -261,13 +261,15 @@ export class Store {
         const levels = skillLevels(
             (
                 await this.rows<{ code: GuildSkillCode; level: number }>(
-                    'SELECT code, level FROM guilds_skills WHERE guild_id = ? AND deleted_at IS NULL',
+                    `SELECT s.code, g.level FROM guilds_skills g JOIN skills s ON s.id = g.skill_id
+                     WHERE g.guild_id = ? AND g.deleted_at IS NULL`,
                     [gid],
                 )
             ).map(s => ({ code: s.code, level: Number(s.level), exp: 0 })),
         );
-        const gain = boosted(xp, 5, levels.glory),
-            earned = boosted(crests, 10, levels.hoard);
+        const defs = this.catalog.skillDefs();
+        const gain = boosted(xp, skillEffect(defs, levels, 'glory')),
+            earned = boosted(crests, skillEffect(defs, levels, 'hoard'));
         if (gain > 0)
             await this.rows(
                 `UPDATE guilds g JOIN guilds_members m ON m.guild_id = g.id AND m.deleted_at IS NULL
