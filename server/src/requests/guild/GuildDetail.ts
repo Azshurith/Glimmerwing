@@ -1,6 +1,6 @@
 import { defineRequest } from '@server/requests/Request';
-import type { IRequest } from '@server/requests/Request';
 import type { RequestContext } from '@server/requests/RequestContext';
+import type { IRequest } from '@server/interfaces';
 
 /** A guild's public face: it, its notice and its members. */
 export class GuildDetail implements IRequest {

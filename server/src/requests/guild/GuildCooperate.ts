@@ -1,6 +1,6 @@
 import { defineRequest } from '@server/requests/Request';
-import type { IRequest } from '@server/requests/Request';
 import type { RequestContext } from '@server/requests/RequestContext';
+import type { IRequest } from '@server/interfaces';
 
 /** Spend crests on cooperations: EXP into the guild's focus skill. */
 export class GuildCooperate implements IRequest {

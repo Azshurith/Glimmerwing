@@ -1,5 +1,5 @@
 import { defineSocketRequest } from '@server/requests/SocketRequest';
-import type { ISocketRequest, SocketContext } from '@server/requests/SocketRequest';
+import type { ISocketRequest, SocketContext } from '@server/interfaces';
 
 /** The player's latest controls, packed (`{t:'in', c}`); the match steps with them. */
 export class SendControls implements ISocketRequest {

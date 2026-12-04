@@ -1,12 +1,11 @@
 import { defineRequest } from '@server/requests/Request';
-import type { IRequest } from '@server/requests/Request';
 import type { RequestContext } from '@server/requests/RequestContext';
 import { HttpError } from '@server/helper/HttpError';
 import { resultSent } from '@server/helper/RateLimit';
 import { int } from '@server/helper/Validate';
-import type { PlayerRef, Store } from '@server/repository/Store';
-import type { Services } from '@server/Server';
+import type { Store } from '@server/repository/Store';
 import type { ResultResponse } from '@/types';
+import type { IRequest, PlayerRef, Services } from '@server/interfaces';
 
 /**
  * A finished VS CPU, 2 Players or Endless game, sent as its replay. The server decides progress: it plays the

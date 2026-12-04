@@ -1,7 +1,7 @@
 import { defineRequest } from '@server/requests/Request';
-import type { IRequest } from '@server/requests/Request';
 import type { RequestContext } from '@server/requests/RequestContext';
 import { HttpError } from '@server/helper/HttpError';
+import type { IRequest } from '@server/interfaces';
 
 /** Ask someone, by name or friend code, to be friends (if they'd asked first, they're friends at once). */
 export class RequestFriend implements IRequest {

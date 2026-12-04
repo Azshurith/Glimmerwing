@@ -1,10 +1,10 @@
 import { defineRequest } from '@server/requests/Request';
-import type { IRequest } from '@server/requests/Request';
 import type { RequestContext } from '@server/requests/RequestContext';
 import { randomBytes } from 'node:crypto';
 import { hashToken } from '@server/helper/Auth';
 import { guestMade } from '@server/helper/RateLimit';
 import { guestName, playerName } from '@server/helper/Validate';
+import type { IRequest } from '@server/interfaces';
 
 /** Make a new guest: a random token the browser keeps, whose SHA-256 the database stores. */
 export class CreateGuest implements IRequest {

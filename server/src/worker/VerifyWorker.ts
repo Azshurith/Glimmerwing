@@ -3,17 +3,9 @@
 import { parentPort } from 'node:worker_threads';
 import { verifyReplay } from '@/server/verify';
 import type { Verdict } from '@/server/verify';
-import type { CatalogResponse, Progress } from '@/types';
+import type { VerifyJob } from '@server/interfaces';
 
-/** One game to check. */
-interface Job {
-    id: number;
-    replay: unknown;
-    progress: Progress | null;
-    off: CatalogResponse;
-}
-
-parentPort?.on('message', ({ id, replay, progress, off }: Job) => {
+parentPort?.on('message', ({ id, replay, progress, off }: VerifyJob) => {
     let verdict: Verdict;
     try {
         verdict = verifyReplay(replay, progress, off);

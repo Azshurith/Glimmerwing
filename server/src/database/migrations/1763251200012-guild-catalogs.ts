@@ -108,7 +108,7 @@ export class GuildCatalogs1763251200012 implements MigrationInterface {
             UNIQUE KEY guilds_banners_guild (guild_id),
             CONSTRAINT guilds_banners_guild FOREIGN KEY (guild_id) REFERENCES guilds (id) ON DELETE CASCADE
         ) ${TABLE}`);
-        await seedGuildCatalog(q);
+        await seedGuildCatalog(q.manager);
 
         // guilds_members.role → role_id.
         if (!(await this.has(q, 'guilds_members', 'role_id'))) {

@@ -1,6 +1,6 @@
 import { defineRequest } from '@server/requests/Request';
-import type { IRequest } from '@server/requests/Request';
 import type { RequestContext } from '@server/requests/RequestContext';
+import type { IRequest } from '@server/interfaces';
 
 /** The trophy ranking and the player's place in it; with board=friends, among the player and their friends. */
 export class GetRanking implements IRequest {

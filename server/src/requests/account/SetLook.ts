@@ -1,11 +1,11 @@
 import { defineRequest } from '@server/requests/Request';
-import type { IRequest } from '@server/requests/Request';
 import type { RequestContext } from '@server/requests/RequestContext';
 import { HttpError } from '@server/helper/HttpError';
 import { str } from '@server/helper/Validate';
 import { BUBBLES, FRAMES } from '@/data/looks';
 import { fairyOpen, freshProgress } from '@/game/rewards';
 import type { PlayerLook, Progress } from '@/types';
+import type { IRequest } from '@server/interfaces';
 
 /** Why a look can't be worn by a player with this progress (a fairy not unlocked, a style not reached), or null. */
 function lookRefusal(p: Progress, look: PlayerLook): string | null {

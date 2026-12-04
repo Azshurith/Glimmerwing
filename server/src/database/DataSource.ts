@@ -134,8 +134,8 @@ export async function openDatabase(env: NodeJS.ProcessEnv = process.env): Promis
     }
     const ran = await db.runMigrations({ transaction: 'each' });
     for (const m of ran) console.warn(`Migrated: ${m.name}`);
-    await seedCatalog(db);
-    await seedGuildCatalog(db);
-    await seedArt(db);
+    await seedCatalog(db.manager);
+    await seedGuildCatalog(db.manager);
+    await seedArt(db.manager);
     return db;
 }

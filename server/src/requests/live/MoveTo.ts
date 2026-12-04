@@ -1,6 +1,6 @@
 import { defineSocketRequest } from '@server/requests/SocketRequest';
-import type { ISocketRequest, SocketContext } from '@server/requests/SocketRequest';
 import { whereOf } from '@server/controller/LiveController';
+import type { ISocketRequest, SocketContext } from '@server/interfaces';
 
 /** The player has moved: the menus, the lobby or a match (`{t:'where', where}`). */
 export class MoveTo implements ISocketRequest {

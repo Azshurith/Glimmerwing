@@ -1,8 +1,8 @@
 // Online matches: the quick-match queue, friend rooms by code, pairing two players, and the matches the server
 // runs (src/server/online.ts), stepped 60 times a second on the clock. It counts each finished match for both
 // players (their progress, history and the replay).
-import type { Catalog } from './Catalog';
-import type { Turns } from './Turns';
+import type { CatalogController } from './CatalogController';
+import type { TurnsController } from './TurnsController';
 import type { Connection } from '@server/network/Connection';
 import type { Store } from '@server/repository/Store';
 import { OnlineMatch } from '@/server/online';
@@ -23,7 +23,7 @@ export class MatchController {
     private timers: NodeJS.Timeout[] = [];
     private hooks: OnlineHooks;
 
-    constructor(store: Store | null, turns: Turns, catalog: Catalog) {
+    constructor(store: Store | null, turns: TurnsController, catalog: CatalogController) {
         this.hooks = {
             loadProgress: async id => (await store?.getProgress(id))?.data ?? null,
             saveResult: async (id, r) => {

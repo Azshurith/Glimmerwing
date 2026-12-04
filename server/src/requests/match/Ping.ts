@@ -1,5 +1,5 @@
 import { defineSocketRequest } from '@server/requests/SocketRequest';
-import type { ISocketRequest, SocketContext } from '@server/requests/SocketRequest';
+import type { ISocketRequest, SocketContext } from '@server/interfaces';
 
 /** A ping, answered at once so the game can time the round trip (`{t:'ping', at}`). */
 export class Ping implements ISocketRequest {

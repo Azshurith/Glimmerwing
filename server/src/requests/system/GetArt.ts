@@ -1,7 +1,7 @@
 import { defineRequest } from '@server/requests/Request';
-import type { IRequest } from '@server/requests/Request';
 import type { RequestContext } from '@server/requests/RequestContext';
 import { HttpError } from '@server/helper/HttpError';
+import type { IRequest } from '@server/interfaces';
 
 /** A fairy's spritesheet or a map's monster sheet. Its URL carries the art's version, so a browser keeps it for good. */
 export class GetArt implements IRequest {

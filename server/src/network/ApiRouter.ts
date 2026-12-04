@@ -18,11 +18,9 @@ import type { NextFunction, Request, RequestHandler, Response, Router } from 'ex
 import { TOKEN, hashToken } from '@server/helper/Auth';
 import { HttpError } from '@server/helper/HttpError';
 import { RequestFactory } from '@server/requests/Request';
-import type { BodySize, RequestRegistration } from '@server/requests/Request';
 import { RequestContext } from '@server/requests/RequestContext';
 import '@server/requests/register';
-import type { PlayerRef } from '@server/repository/Store';
-import type { Services } from '@server/Server';
+import type { BodySize, PlayerRef, RequestRegistration, Services } from '@server/interfaces';
 
 /** How big a body each size takes. */
 const LIMITS: Record<Exclude<BodySize, 'none'>, string> = { small: '64kb', settings: '16kb', replay: '4mb' };

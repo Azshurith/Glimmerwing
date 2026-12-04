@@ -10,14 +10,14 @@ import type { CatalogResponse, Progress } from '@/types';
 const WORKER = join(__dirname, 'verify-worker.cjs');
 
 /** Checks finished games in a worker thread. */
-export class Verifier {
+export class VerifierController {
     private worker: Worker | null = null;
     private next = 1;
     private waiting = new Map<number, (v: Verdict) => void>();
 
     /** The verifier, or null when the worker hasn't been built. */
-    static create(): Verifier | null {
-        if (existsSync(WORKER)) return new Verifier();
+    static create(): VerifierController | null {
+        if (existsSync(WORKER)) return new VerifierController();
         console.warn('No dist/verify-worker.cjs: build the game to have finished games checked and counted.');
         return null;
     }
