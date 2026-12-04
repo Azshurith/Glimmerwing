@@ -1,5 +1,6 @@
 import { DEFAULT_LOOK } from '@/data/looks';
 import { ApiError, apiBase, apiCall } from '@/net/api';
+import { LiveLink } from '@/net/live';
 import { freshProgress } from './rewards';
 import type {
     CatalogResponse,
@@ -10,6 +11,7 @@ import type {
     MeResponse,
     FriendAddResponse,
     FriendStatus,
+    LiveNews,
     FriendsResponse,
     GuildDetail,
     GuildListResponse,
@@ -109,6 +111,10 @@ export class Account {
     guildFailed = false;
     /** Told whenever the server's progress arrives (after games waiting here have been counted, say). */
     onProgress: ((p: Progress) => void) | null = null;
+    /** Told when a friend sends a private message (their id), so the chat can fetch it at once. */
+    onDirect: ((from: number) => void) | null = null;
+    /** The live connection to the server (presence and news), once `goLive` has opened it. */
+    private link: LiveLink | null = null;
 
     /** The player's name: the account's once there is one. */
     get name(): string {
@@ -466,9 +472,41 @@ export class Account {
         return apiCall<GuildDetail>(this.base, 'GET', `/guilds/${id}`);
     }
 
+    /**
+     * Open the live connection to the server (the player being `where`): friends see them online at once and
+     * offline the moment the game closes, and news (requests, friends coming and going, messages) arrives at once.
+     */
+    goLive(where: FriendStatus): void {
+        if (!this.base) return;
+        this.link ??= new LiveLink(
+            () => this.token,
+            m => this.news(m),
+        );
+        this.link.start(where);
+    }
+
+    /** News from the live connection. */
+    private news(m: LiveNews): void {
+        if (m.t === 'friends') void this.refreshFriends();
+        else if (m.t === 'dm') this.onDirect?.(m.from);
+        else if (m.t === 'presence') {
+            // Patch the lists in place: no need to fetch them again for this.
+            for (const x of [...(this.friends?.friends ?? []), ...(this.guild?.guild?.roster ?? [])])
+                if (x.id === m.id) {
+                    x.status = m.status;
+                    x.seen = m.seen;
+                }
+        }
+    }
+
     /** Tell the server where the player is (the menus, the lobby or a match), so friends see it. */
     async checkIn(where: FriendStatus): Promise<void> {
         if (!this.base || !this.stored) return;
+        // Over the live connection when it's open; through the API (every ~25 s) only while it isn't.
+        if (this.link?.connected) {
+            this.link.move(where);
+            return;
+        }
         try {
             await apiCall(this.base, 'POST', '/me/presence', { where }, this.stored.token);
         } catch {

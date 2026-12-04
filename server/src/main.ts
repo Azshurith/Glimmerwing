@@ -15,6 +15,7 @@ import { openDatabase } from './database/data-source';
 import { Relay } from './relay';
 import { FriendsStore } from './friends-store';
 import { GuildsStore } from './guilds-store';
+import { watchPresence } from './presence';
 import { Store } from './store';
 import { Turns } from './turns';
 import { Verifier } from './verifier';
@@ -34,9 +35,19 @@ async function main(): Promise<void> {
     const turns = new Turns();
 
     let relay: Relay | null = null;
-    const app = createApp(apiRouter({ store, friends, guilds, verifier, catalog, turns }), () => relay?.counts ?? {});
+    const notify = (ids: number[], msg: object) => relay?.notify(ids, msg);
+    const api = apiRouter({ store, friends, guilds, verifier, catalog, turns, notify });
+    const app = createApp(api, () => relay?.counts ?? {});
     const server = createServer(app);
     relay = new Relay(server, { store, turns, catalog });
+    // Someone came, went or moved: their friends and guildmates see it at once (and when they were last here).
+    watchPresence((id, status) => {
+        void (async () => {
+            if (status === 'offline') await store?.touch(id);
+            const ids = (await friends?.watchers(id)) ?? [];
+            notify(ids, { t: 'presence', id, status, seen: new Date().toISOString() });
+        })().catch((e: unknown) => console.warn('Presence news failed:', e));
+    });
     server.listen(PORT, () =>
         console.warn(
             `Glimmerwing server on http://localhost:${PORT}  (WebSocket at /ws, API at /api, ` +

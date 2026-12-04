@@ -130,6 +130,7 @@ export function initChatPanel(d: ChatPanelDeps): { sync: () => void } {
     let last = 0,
         timer = 0,
         busy = false,
+        again = false,
         shown = false,
         polling = false,
         noteTimer = 0;
@@ -249,7 +250,11 @@ export function initChatPanel(d: ChatPanelDeps): { sync: () => void } {
     /** Ask the server for World chat's messages newer than the last one here. */
     const poll = async () => {
         const base = d.account.apiBase;
-        if (!base || busy) return;
+        if (!base) return;
+        if (busy) {
+            again = true;
+            return;
+        }
         busy = true;
         try {
             add(await apiCall<ChatMessage[]>(base, 'GET', `/chat/world?after=${last}&limit=50`));
@@ -279,7 +284,15 @@ export function initChatPanel(d: ChatPanelDeps): { sync: () => void } {
             /* try again next time */
         } finally {
             busy = false;
+            if (again) {
+                again = false;
+                void poll();
+            }
         }
+    };
+    // A friend's message arrives at once when it's their conversation showing (the live connection says so).
+    d.account.onDirect = from => {
+        if (from === friend) void poll();
     };
 
     /** Keep asking while the lobby shows: every POLL_OPEN with the panel open, POLL_CLOSED without. */

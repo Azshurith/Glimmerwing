@@ -44,3 +44,10 @@ export interface FriendAddResponse {
     result: 'sent' | 'friends';
     name: string;
 }
+
+/**
+ * News the server sends a game over its live connection: the friend list changed (fetch it again), a friend or
+ * guildmate came, went or moved, or a friend sent a private message.
+ */
+export type LiveNews =
+    { t: 'friends' } | { t: 'presence'; id: number; status: FriendStatus; seen: string } | { t: 'dm'; from: number };
