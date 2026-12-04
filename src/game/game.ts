@@ -313,6 +313,9 @@ export class Game {
     private lobbyMode = 1;
     private lobbyFocus: LobbyFocus = 'mode';
     private lobbyNav = 0;
+    /** On a phone, whether the friends drawer is open, and how far it has slid in (0 to 1). */
+    private friendsOpen = false;
+    private friendsSlide = 0;
     /** Which of the open stages the lobby's island shows (null: the furthest). */
     private lobbyStage: number | null = null;
     /** Whether the mode picker is open over the lobby (the PLAY button opens it). */
@@ -2004,15 +2007,47 @@ export class Game {
     }
 
     /**
+     * The friends drawer, open over the lobby on a phone: a tap on a friend or one of its buttons opens the Friends
+     * board there, and the ✕ or Esc slides it shut. Nothing behind it takes a tap while it's open.
+     */
+    private stepFriendsDrawer(
+        pr: Set<string>,
+        lay: ReturnType<typeof lobbyLayout>,
+        close: { x: number; y: number; w: number; h: number },
+        tap: { x: number; y: number } | null,
+    ): void {
+        if (pr.has('Escape') || (tap && inBox(tap, close))) {
+            this.friendsOpen = false;
+            this.ui('tick');
+            return;
+        }
+        if (!tap) return;
+        const button = friendButtons(lay.friends).findIndex(b => inBox(tap, b));
+        const onLine = friendRows(lay.friends, this.lobbyFriends().length).some(b => inBox(tap, b));
+        if (button >= 0 || onLine) {
+            this.friendsOpen = false;
+            this.friendsSlide = 0;
+            this.openFriends(button >= 0 ? (['list', 'add', 'requests'] as const)[button] : 'list');
+            this.ui('ok');
+        }
+    }
+
+    /**
      * The lobby: left/right (or a tap on an arrow) change the mode on the picker and Enter (or a tap on it) plays
      * it; down moves to the bar of other screens along the bottom and up back; T (or a tap on the ticker) opens the
-     * chat panel; on a phone a tap on the edge tab pulls out the friends panel. Esc closes what's open, then goes
-     * back to the title.
+     * chat panel; on a phone the FRIENDS button slides the friends drawer in from the right. Esc closes what's open,
+     * then goes back to the title.
      */
     private stepLobby(pr: Set<string>): void {
         const lay = lobbyLayout(this.r.layout, this.r.viewH, this.r.viewX);
         const tap = this.input.tap;
         const nav = LOBBY_NAV.length;
+        // The friends drawer slides in or out over a fifth of a second.
+        this.friendsSlide = Math.max(0, Math.min(1, this.friendsSlide + (this.friendsOpen ? 1 : -1) * C.STEP * 5));
+        if (this.friendsOpen && lay.friendsClose) {
+            this.stepFriendsDrawer(pr, lay, lay.friendsClose, tap);
+            return;
+        }
         if (this.picking) {
             this.stepPicker(pr, lay, tap);
             return;
@@ -2051,7 +2086,7 @@ export class Game {
             void this.account.refreshGuild();
         }
         const panel = lay.friends;
-        if (tap && !this.chatOpen && panel && inBox(tap, panel)) {
+        if (tap && !this.chatOpen && !lay.friendsClose && inBox(tap, panel)) {
             const button = friendButtons(panel).findIndex(b => inBox(tap, b));
             const onLine = friendRows(panel, this.lobbyFriends().length).some(b => inBox(tap, b));
             if (button >= 0 || onLine) {
@@ -2113,12 +2148,12 @@ export class Game {
             this.openProfile('record');
             return;
         }
-        // The quick buttons beside the plate: RANKING, and on a phone FRIENDS (the whole Friends screen).
+        // The quick buttons beside the plate: RANKING, and on a phone FRIENDS (its drawer, from the right).
         const quick = tap ? lay.quick.findIndex(b => inBox(tap, b)) : -1;
         if (quick >= 0 && LOBBY_QUICK[quick].id === 'friends') {
             this.ui('ok');
             this.setChatOpen(false);
-            this.openFriends();
+            this.friendsOpen = true;
             return;
         }
         if (quick >= 0 || pr.has('KeyL')) {
@@ -3254,6 +3289,7 @@ export class Game {
                         mapName: mapById(this.lobbyMap)?.name ?? '',
                         chat: this.chatLines,
                         chatOpen: this.chatOpen,
+                        friendsSlide: this.friendsSlide,
                         friends: this.lobbyFriends(),
                         friendsOnline: (this.account.friends?.friends ?? []).filter(f => f.status !== 'offline').length,
                         friendsTotal: this.account.friends?.friends.length ?? 0,
