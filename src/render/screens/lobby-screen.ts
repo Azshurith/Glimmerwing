@@ -2,9 +2,10 @@
 // reached, which floats in the middle as an island (its scenery on top, cliffs below, rings of light on the water
 // under it), with ◀ STAGE · NAME ▶ under it to look at the other stages you've opened (a tap on the island or the
 // plate opens the trophy road). An ornate bar along the bottom holds Characters and Maps, a big winged PLAY in the
-// middle (which opens the mode picker) and Profile and Settings; the player's plate sits at the top left with
-// History, Ranking and Guide under it, the counters at the top right, World chat's latest lines at the bottom left
-// (a tap opens the chat panel, the page's #chat) and friends down the right (a tab on the right edge on a phone).
+// middle (which opens the mode picker) and Guild and Settings; the player's plate sits at the top left (a tap opens
+// Profile) with the Ranking's round button beside it, the counters at the top right, World chat's latest lines at
+// the bottom left (a tap opens the chat panel, the page's #chat) and friends down the right (a tab on the right edge
+// on a phone).
 import * as C from '@/core/config';
 import { fairyById } from '@/data/characters';
 import { frameById } from '@/data/looks';
@@ -35,17 +36,15 @@ export interface Box {
 export const LOBBY_NAV: { action: TitleAction; label: string; sub: string; color: string }[] = [
     { action: 'characters', label: 'CHARACTERS', sub: 'Meet the fairies', color: '#ff9ac8' },
     { action: 'maps', label: 'MAPS', sub: 'Stages and their monsters', color: '#8ff0a0' },
-    { action: 'profile', label: 'PROFILE', sub: 'Record and match history', color: '#8fd8ff' },
+    { action: 'guild', label: 'GUILD', sub: 'Your guild and its friends', color: '#8ff0a0' },
     { action: 'settings', label: 'SETTINGS', sub: 'Sound, display, keys', color: '#c9b8ff' },
 ];
 
-/** The quick buttons under the player's plate: the match history (on Profile), the ranking, and the guide. */
-export const LOBBY_QUICK = [
-    { id: 'history', label: 'HISTORY', color: '#ffb35c' },
-    { id: 'ranking', label: 'RANKING', color: '#ffd45c' },
-    { id: 'guild', label: 'GUILD', color: '#8ff0a0' },
-    { id: 'guide', label: 'GUIDE', color: '#c9b8ff' },
-] as const;
+/**
+ * The round button beside the player's plate: the Ranking. (The match history is on Profile, which the plate opens;
+ * the friend list opens from the friends panel; the guide from Settings.)
+ */
+export const LOBBY_QUICK = [{ id: 'ranking', label: 'RANKING', color: '#ffd45c' }] as const;
 
 /** Paints a map's scenery over a rectangle, in the current transform. */
 type StagePainter = (map: string, x: number, y: number, w: number, h: number) => void;
@@ -131,7 +130,7 @@ export interface LobbyLayout {
     /** The bottom bar, and the four other screens in it (two either side of PLAY). */
     bar: Box;
     nav: Box[];
-    /** The player's plate, and the quick buttons under it (History, Ranking, Guide). */
+    /** The player's plate (a tap opens Profile), and the round Ranking button beside it. */
     plate: Box;
     quick: Box[];
     /** The stage plate under the island and its arrows; the island itself (a tap opens the road); the road's OK. */
@@ -198,7 +197,7 @@ function designLayout(layout: Layout, H: number, bleed: number): LobbyLayout {
                 h: bar.h,
             })),
             plate: { x: L + 4, y: 3, w: 170, h: 34 },
-            quick: LOBBY_QUICK.map((_, i) => ({ x: L + 6, y: 46 + i * 32, w: 28, h: 28 })),
+            quick: LOBBY_QUICK.map((_, i) => ({ x: L + 180 + i * 32, y: 5, w: 30, h: 30 })),
             road,
             prev: { x: road.x - 26, y: road.y - 3, w: 22, h: 23 },
             next: { x: road.x + road.w + 4, y: road.y - 3, w: 22, h: 23 },
@@ -232,7 +231,7 @@ function designLayout(layout: Layout, H: number, bleed: number): LobbyLayout {
         // The halves' points are 18 long; PLAY's setting stands about 8 out from its face.
         nav: barSlots(bar, play, 20, 10),
         plate: { x: L - 2, y: 2, w: compact ? 160 : 176, h: 40 },
-        quick: LOBBY_QUICK.map((_, i) => ({ x: L + 2, y: 50 + i * 29, w: 80, h: 23 })),
+        quick: LOBBY_QUICK.map((_, i) => ({ x: L + (compact ? 164 : 180) + i * 36, y: 6, w: 32, h: 32 })),
         road,
         prev: { x: road.x - 24, y: road.y - 3, w: 20, h: 23 },
         next: { x: road.x + road.w + 4, y: road.y - 3, w: 20, h: 23 },
@@ -333,7 +332,25 @@ export class LobbyScreen {
         if (theme) enter(ctx, 'panels', () => this.island(v.map, theme, isle, t, stage), { dx: 0, dy: 14 });
         enter(ctx, 'buttons', () => this.stagePlate(v, lay, t), { box: lay.road, i: 3 });
         enter(ctx, 'bar', () => this.header(v, lay.plate, t, W, bleed, tall));
-        lay.quick.forEach((b, i) => enter(ctx, 'buttons', () => this.quickPill(b, i, t, tall), { box: b, i }));
+        // The round buttons beside the plate, each named under it.
+        lay.quick.forEach((b, i) =>
+            enter(
+                ctx,
+                'buttons',
+                () => {
+                    this.quickPill(b, i, t, true);
+                    ctx.textAlign = 'center';
+                    ctx.font = `800 ${tall ? 5.5 : 6}px ${SANS}`;
+                    ctx.lineJoin = 'round';
+                    ctx.lineWidth = 2;
+                    ctx.strokeStyle = 'rgba(20,6,40,0.9)';
+                    ctx.strokeText(LOBBY_QUICK[i].label, b.x + b.w / 2, b.y + b.h + 7);
+                    ctx.fillStyle = '#ffe9a0';
+                    ctx.fillText(LOBBY_QUICK[i].label, b.x + b.w / 2, b.y + b.h + 7);
+                },
+                { box: b, i },
+            ),
+        );
         enter(ctx, 'panels', () => this.ticker(v, lay.ticker, t), { dx: -22 });
         if (lay.friendsTab === null || v.friendsOpen)
             enter(ctx, 'panels', () => this.friends(v, lay.friends, t), { dx: 22 });
@@ -352,10 +369,12 @@ export class LobbyScreen {
                         [['▲'], 'STAGES'],
                         [['ENTER'], 'PICK'],
                         [['T'], 'CHAT'],
+                        [['P'], 'PROFILE'],
+                        [['L'], 'RANKING'],
                     ],
                     isle.x,
                     null,
-                    { maxW: 260 },
+                    { maxW: 300 },
                 ),
             );
         }
@@ -763,22 +782,7 @@ export class LobbyScreen {
         ctx.lineWidth = 1.6;
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
-        if (q.id === 'history') {
-            // A clock face with a back-turning arrow.
-            ctx.beginPath();
-            ctx.arc(0, 0, 6, -Math.PI * 0.8, Math.PI * 1.1);
-            ctx.stroke();
-            ctx.beginPath();
-            ctx.moveTo(-5.8, -4.3);
-            ctx.lineTo(-6.2, -1.1);
-            ctx.lineTo(-3.1, -1.9);
-            ctx.stroke();
-            ctx.beginPath();
-            ctx.moveTo(0, -3.4);
-            ctx.lineTo(0, 0);
-            ctx.lineTo(2.5, 1.7);
-            ctx.stroke();
-        } else if (q.id === 'ranking') {
+        if (q.id === 'ranking') {
             // A podium.
             ctx.globalAlpha = 0.35;
             ctx.fillRect(-7, -1, 4.5, 6);
@@ -788,23 +792,6 @@ export class LobbyScreen {
             ctx.strokeRect(-7, -1, 4.5, 6);
             ctx.strokeRect(-2.2, -5, 4.4, 10);
             ctx.strokeRect(2.6, 1, 4.5, 4);
-        } else if (q.id === 'guild') {
-            // A banner on its pole.
-            ctx.beginPath();
-            ctx.moveTo(-7, -6);
-            ctx.lineTo(7, -6);
-            ctx.stroke();
-            ctx.globalAlpha = 0.35;
-            ctx.beginPath();
-            ctx.moveTo(-5, -6);
-            ctx.lineTo(5, -6);
-            ctx.lineTo(5, 4);
-            ctx.lineTo(0, 7);
-            ctx.lineTo(-5, 4);
-            ctx.closePath();
-            ctx.fill();
-            ctx.globalAlpha = 1;
-            ctx.stroke();
         } else {
             ctx.textAlign = 'center';
             ctx.font = `11px ${ARCADE}`;

@@ -17,7 +17,8 @@
 //   POST /api/me/reset                                     -> {progress}
 //   GET  /api/me/matches?limit=                            -> [match]
 //   GET  /api/me/history?limit=                            -> [match or Endless run, with its replay's code]
-//   GET  /api/me/ranking?limit=                            -> {top, me, players}  (the trophy ranking)
+//   GET  /api/me/ranking?limit=&board=                     -> {top, me, players}  (the trophy ranking; board=friends:
+//                                                             the player and their friends only)
 //   GET  /api/me/replays?limit=                            -> [replay summary]
 //   POST /api/chat/world           {body}                  -> message   (cleaned and masked; 429 if too fast)
 //   POST /api/me/presence          {where}                 -> {ok}      (online | lobby | match; every ~25 s)
@@ -28,6 +29,7 @@
 //   DELETE /api/me/friends/<id>                            -> {ok}      (no longer friends)
 //   DELETE /api/me/blocks/<id>                             -> {ok}      (unblocked)
 //   GET  /api/guilds?q=&filter=&sort=&page=               -> {guilds, total, page, pages}  (all|open|room; rank|war|level)
+//   GET  /api/guilds/top?limit=                            -> {guilds, total}  (the guild ranking, by members' trophies)
 //   GET  /api/guilds/<id>                                  -> guild, its notice and members
 //   GET  /api/me/guild                                     -> {guild (yours, in full) | null, asked}
 //   POST /api/me/guild             {name, tag, motto, open, banner} -> {id}   (make one; you lead it)
@@ -328,6 +330,9 @@ export function apiRouter({ store, friends, guilds, verifier, catalog, turns }: 
             ),
         );
     });
+    api.get('/guilds/top', async (req, res) => {
+        res.json(await halls().top(limitOf(req, 100, 100)));
+    });
     api.get('/guilds/:id', async (req, res) => {
         res.json(await halls().detail(int(req.params.id, 1, 4e9, 0)));
     });
@@ -393,7 +398,7 @@ export function apiRouter({ store, friends, guilds, verifier, catalog, turns }: 
         res.json(await db().history(me(res).id, limitOf(req, 30, 200)));
     });
     api.get('/me/ranking', async (req, res) => {
-        res.json(await db().ranking(me(res).id, limitOf(req, 50, 200)));
+        res.json(await db().ranking(me(res).id, limitOf(req, 50, 200), req.query.board === 'friends'));
     });
     api.post('/chat/:channel', small, async (req, res) => {
         const channel = await chatChannel(db(), req),

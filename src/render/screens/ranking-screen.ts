@@ -1,5 +1,6 @@
-// The Ranking screen: the trophy leaderboard. The boards down the left (Global; Friends, Guild and Season to come),
-// the top three on a podium, everyone else in a list that scrolls, and the player's own place pinned at its foot.
+// The Ranking screen: the leaderboards. The boards down the left (Global; Friends, the player and their friends;
+// Guild, the guilds by their members' trophies; Season to come), the top three on a podium, everyone else in a list
+// that scrolls, and the player's own place (or their guild's) pinned at its foot.
 // Drawn in code in the same look as Profile and the match details: glass panels, gold capsule tabs and gold edges.
 // The parts are laid out in design units, five to a view unit (as the landscape mockups' pixels are, near enough).
 import * as C from '@/core/config';
@@ -14,8 +15,8 @@ import { shine } from './kit';
 import { tallMenuFit } from './menu-fit';
 import type { MenuFit } from './menu-fit';
 import { glassPanel } from './roster-screen';
-import { drawFriends } from './friends-screen';
 import { capsuleTab } from './profile-screen';
+import { drawBanner } from './banner';
 import { goldGradient, keyHints, ornateScreen, ornateTitle, pointed } from './ornate';
 
 /** A box, in design or view units. */
@@ -72,8 +73,11 @@ export interface RankingLayout {
     down: Box;
 }
 
-/** The screen laid out for a view `h` tall (a phone's) or widened by `bleed` (landscape). */
-export function rankingLayout(layout: Layout, h: number, bleed: number): RankingLayout {
+/**
+ * The screen laid out for a view `h` tall (a phone's) or widened by `bleed` (landscape). Without `withTabs` (the
+ * Friends screen) the main panel takes the whole room: the full height on a phone, the middle of a landscape screen.
+ */
+export function rankingLayout(layout: Layout, h: number, bleed: number, withTabs = true): RankingLayout {
     const tall = layout === 'tall';
     const fit = tall ? tallMenuFit(h) : null;
     const x = tall ? 6 : -bleed + 8,
@@ -83,7 +87,11 @@ export function rankingLayout(layout: Layout, h: number, bleed: number): Ranking
     let side: Box | null = null,
         tabs: Box[],
         main: Box;
-    if (tall) {
+    if (!withTabs) {
+        tabs = [];
+        const mw = tall ? w : Math.min(w, 2300);
+        main = { x: (w - mw) / 2, y: 0, w: mw, h: hh };
+    } else if (tall) {
         // Two rows of two tabs across the top, the main panel under them.
         const tw = (w - 30) / 2;
         tabs = RANKING_TABS.map((_, i) => ({ x: (i % 2) * (tw + 30), y: Math.floor(i / 2) * 128, w: tw, h: 108 }));
@@ -183,7 +191,7 @@ export class RankingScreen {
             bleed = L.fit.bleed;
         }
         enter(ctx, 'bg', () => ornateScreen(ctx, t, W, H, bleed, '', L.tall));
-        enter(ctx, 'bar', () => ornateTitle(ctx, v.friends ? 'FRIENDS' : 'RANKING', W, t, L.tall));
+        enter(ctx, 'bar', () => ornateTitle(ctx, 'RANKING', W, t, L.tall));
         /** Runs `draw` in design units. */
         const design = (draw: () => void) => {
             ctx.save();
@@ -199,7 +207,7 @@ export class RankingScreen {
                 'panels',
                 () =>
                     design(() => {
-                        this.frame(side, 40, t, 0.4);
+                        rankFrame(ctx, side, 40, t, 0.4);
                         this.summary(v, side, L.tabs[L.tabs.length - 1], t);
                     }),
                 { dx: -22 },
@@ -210,15 +218,11 @@ export class RankingScreen {
         );
         enter(ctx, 'panels', () =>
             design(() => {
-                this.frame(L.main, 44, t, 1.1);
-                if (v.friends) {
-                    drawFriends(ctx, v.friends, L, t);
-                    return;
-                }
+                rankFrame(ctx, L.main, 44, t, 1.1);
                 if (v.message) this.message(v.message, L);
                 else {
                     this.podium(v, L, t);
-                    this.heading(L.header);
+                    this.heading(L.header, v.unit);
                     this.list(v, L, t);
                 }
                 this.you(v.me, L.you, t);
@@ -227,47 +231,22 @@ export class RankingScreen {
         enter(ctx, 'hint', () =>
             keyHints(
                 ctx,
-                v.friends
-                    ? [
-                          [['◀', '▶'], 'BOARDS'],
-                          [['TAB'], 'PAGES'],
-                          [['▲', '▼'], 'CHOOSE'],
-                          [['ENTER'], 'ACTIONS'],
-                          [['ESC'], 'BACK'],
-                      ]
-                    : [
-                          [['◀', '▶'], 'BOARDS'],
-                          [['▲', '▼'], 'SCROLL'],
-                          [['ESC'], 'BACK'],
-                      ],
+                [
+                    [['◀', '▶'], 'BOARDS'],
+                    [['▲', '▼'], 'SCROLL'],
+                    [['ESC'], 'BACK'],
+                ],
                 W / 2,
-                v.touch && v.friends
+                v.touch
                     ? [
-                          [['TAP'], 'A FRIEND OR BUTTON'],
+                          [['TAP'], 'A BOARD'],
+                          [['SWIPE'], 'SCROLL'],
                           [['BACK'], 'RETURN'],
                       ]
-                    : v.touch
-                      ? [
-                            [['TAP'], 'A BOARD'],
-                            [['SWIPE'], 'SCROLL'],
-                            [['BACK'], 'RETURN'],
-                        ]
-                      : null,
+                    : null,
             ),
         );
         ctx.restore();
-    }
-
-    /** A glass panel with a gold edge over `b`, rounded `r`, its edge catching the light now and then. */
-    private frame(b: Box, r: number, t: number, phase: number): void {
-        const ctx = this.ctx;
-        glassPanel(ctx, b.x, b.y, b.w, b.h, r);
-        const trace = () => roundRect(ctx, b.x - 6, b.y - 6, b.w + 12, b.h + 12, r + 6);
-        trace();
-        ctx.strokeStyle = goldGradient(ctx, b.y, b.y + b.h);
-        ctx.lineWidth = 5;
-        ctx.stroke();
-        shine(ctx, trace, b.x - 6, b.y - 6, b.w + 12, b.h + 12, t, phase, 8);
     }
 
     /**
@@ -290,7 +269,7 @@ export class RankingScreen {
         ctx.fillText(v.players.toLocaleString('en-US'), cx, cy + 170, side.w - 60);
         ctx.font = `800 ${34}px ${SANS}`;
         ctx.fillStyle = 'rgba(239,230,255,0.9)';
-        ctx.fillText('PLAYERS RANKED', cx, cy + 222, side.w - 60);
+        ctx.fillText(v.unit === 'guild' ? 'GUILDS RANKED' : 'PLAYERS RANKED', cx, cy + 222, side.w - 60);
         if (!v.me.rank) return;
         const share = Math.max(1, Math.ceil((v.me.rank / v.players) * 100));
         const pw = side.w - 120,
@@ -387,13 +366,13 @@ export class RankingScreen {
         ctx.textAlign = 'center';
         ctx.font = `800 ${46 * k}px ${SANS}`;
         ctx.fillStyle = row ? '#ffffff' : 'rgba(224,214,255,0.6)';
-        ctx.fillText(row ? row.name : '—', cx, b.y + 52 * k, b.w - 40);
+        ctx.fillText(row ? (row.tag ? `[${row.tag}] ${row.name}` : row.name) : '—', cx, b.y + 52 * k, b.w - 40);
         if (!row) return;
         trophies(ctx, row.trophies, cx, b.y + 82 * k, 40 * k, 'center');
     }
 
     /** The list's heading: #, PLAYER and TROPHIES on a slim dark band. */
-    private heading(b: Box): void {
+    private heading(b: Box, unit: RankingView['unit']): void {
         const ctx = this.ctx;
         ctx.fillStyle = 'rgba(18,8,42,0.85)';
         roundRect(ctx, b.x, b.y, b.w, b.h, b.h / 2);
@@ -407,7 +386,7 @@ export class RankingScreen {
         ctx.textAlign = 'center';
         ctx.fillText('#', c.rank, b.y + b.h * 0.66);
         ctx.textAlign = 'left';
-        ctx.fillText('PLAYER', c.name, b.y + b.h * 0.66);
+        ctx.fillText(unit === 'guild' ? 'GUILD' : 'PLAYER', c.name, b.y + b.h * 0.66);
         drawTrophy(ctx, c.trophy, b.y + b.h / 2, b.h * 0.62);
         ctx.fillText('TROPHIES', c.count, b.y + b.h * 0.66);
     }
@@ -488,12 +467,21 @@ export class RankingScreen {
         ctx.textAlign = 'left';
         ctx.font = `800 ${b.h * (you ? 0.4 : 0.42)}px ${SANS}`;
         ctx.fillStyle = '#ffffff';
-        ctx.fillText(you ? 'YOU' : row.name, c.name, b.y + b.h * 0.64, c.trophy - c.name - 60);
+        // A guild's line names it after its tag; the pinned line is YOU (or YOUR GUILD) with the name after it.
+        const name = row.tag ? `[${row.tag}] ${row.name}` : row.name,
+            mine = row.banner ? 'YOUR GUILD' : 'YOU';
+        ctx.fillText(you ? mine : name, c.name, b.y + b.h * 0.64, c.trophy - c.name - 60);
+        if (!you && row.members !== undefined) {
+            const nw = Math.min(ctx.measureText(name).width, c.trophy - c.name - 60);
+            ctx.font = `700 ${b.h * 0.28}px ${SANS}`;
+            ctx.fillStyle = 'rgba(224,214,255,0.75)';
+            ctx.fillText(`${row.members} MEMBERS`, c.name + nw + 22, b.y + b.h * 0.62, c.trophy - c.name - nw - 90);
+        }
         if (you && row.name) {
-            const yw = ctx.measureText('YOU').width;
+            const yw = ctx.measureText(mine).width;
             ctx.font = `700 ${b.h * 0.3}px ${SANS}`;
             ctx.fillStyle = 'rgba(224,214,255,0.85)';
-            ctx.fillText(row.name, c.name + yw + 24, b.y + b.h * 0.62, c.trophy - c.name - yw - 90);
+            ctx.fillText(name, c.name + yw + 24, b.y + b.h * 0.62, c.trophy - c.name - yw - 90);
         }
         trophies(ctx, row.trophies, c.trophy, b.y + b.h / 2, b.h * 0.5, 'left');
     }
@@ -541,6 +529,17 @@ export class RankingScreen {
             ctx.fillText(l, cx, cy + 20 + i * 70, L.main.w - 80);
         });
     }
+}
+
+/** A glass panel with a gold edge over `b`, rounded `r`, its edge catching the light now and then (design units). */
+export function rankFrame(ctx: CanvasRenderingContext2D, b: Box, r: number, t: number, phase: number): void {
+    glassPanel(ctx, b.x, b.y, b.w, b.h, r);
+    const trace = () => roundRect(ctx, b.x - 6, b.y - 6, b.w + 12, b.h + 12, r + 6);
+    trace();
+    ctx.strokeStyle = goldGradient(ctx, b.y, b.y + b.h);
+    ctx.lineWidth = 5;
+    ctx.stroke();
+    shine(ctx, trace, b.x - 6, b.y - 6, b.w + 12, b.h + 12, t, phase, 8);
 }
 
 /** Where a line's columns fall across `b`: the place's centre, the avatar's centre, the name, the cup and its count. */
@@ -602,7 +601,12 @@ export function medal(
     ctx.fillStyle = bg;
     ctx.fill();
     ctx.clip();
-    if (row) {
+    if (row?.banner) {
+        // A guild: its banner standing on its own colour.
+        ctx.fillStyle = 'rgba(18,8,42,0.9)';
+        ctx.fillRect(x - r, y - r, r * 2, r * 2);
+        drawBanner(ctx, row.banner, x - r * 0.72, y - r * 0.86, r * 1.44, r * 1.72, t);
+    } else if (row) {
         const fy = fairyById(row.avatar);
         const p = fy.portrait;
         if (p && p.img.complete && p.img.naturalWidth) {

@@ -1,14 +1,15 @@
-// The Friends board of the Ranking screen (its Friends tab): four pages, the friend list (with a search box and a
-// sort button, and a chat, gift and ⋯ button on each line), adding a friend by name or ID (and the requests sent),
-// the requests waiting for an answer, and who's blocked. Drawn in the main panel of the Ranking screen's layout, in
-// its design units, in the same look: capsule tabs, glass lines, gold-ringed avatars and round gold buttons.
+// The Friends screen: four pages, the friend list (with a search box and a sort button, and a chat, gift and ⋯
+// button on each line), adding a friend by name or ID (and the requests sent), the requests waiting for an answer,
+// and who's blocked. Drawn in one big panel, laid out by the Ranking screen's layout without its board tabs (in its
+// design units), in the same look: capsule tabs, glass lines, gold-ringed avatars and round gold buttons.
 // The search and add boxes are drawn here, but typed into through the page's own input laid over them (main.ts).
 import { SANS } from '@/render/theme';
+import { enter } from '@/render/transition';
 import type { FriendLine, FriendsPage, FriendsView, Layout } from '@/types';
 import { roundRect } from './emblems';
-import { goldGradient } from './ornate';
+import { goldGradient, keyHints, ornateScreen, ornateTitle } from './ornate';
 import { capsuleTab } from './profile-screen';
-import { arrowButton, medal, rankingLayout, TONES, toView } from './ranking-screen';
+import { arrowButton, medal, rankFrame, rankingLayout, TONES, toView, UNIT } from './ranking-screen';
 import type { Box, RankingLayout } from './ranking-screen';
 import { glassPanel } from './roster-screen';
 import { shine } from './kit';
@@ -165,7 +166,7 @@ export function friendsBoxes(
     bar: Box;
     menu: Box[];
 } {
-    const L = rankingLayout(layout, h, bleed),
+    const L = rankingLayout(layout, h, bleed, false),
         F = friendsLayout(L, page);
     const v = (b: Box) => toView(L, b);
     return {
@@ -183,7 +184,58 @@ export function friendsBoxes(
 
 /** How many lines of a page are in view at once in this layout. */
 export function friendsShown(layout: Layout, h: number = C.TALL_H, bleed = 0, page: FriendsPage = 'list'): number {
-    return friendsLayout(rankingLayout(layout, h, bleed), page).lines.length;
+    return friendsLayout(rankingLayout(layout, h, bleed, false), page).lines.length;
+}
+
+/** The Friends screen: the night, the heading, the board in its framed panel and the key hints. */
+export class FriendsScreen {
+    /** Draw on `ctx`. */
+    constructor(private ctx: CanvasRenderingContext2D) {}
+
+    /** Draw the board `v`; `h` is the view's height on a phone, `bleed` how far a widened landscape view reaches. */
+    draw(v: FriendsView, touch: boolean, t: number, layout: Layout = 'wide', h: number = C.TALL_H, bleed = 0): void {
+        const ctx = this.ctx;
+        const L = rankingLayout(layout, h, bleed, false);
+        ctx.save();
+        let W: number = C.VIEW_W,
+            H: number = C.VIEW_H;
+        if (L.fit) {
+            ctx.translate(L.fit.x, 0);
+            ctx.scale(L.fit.s, L.fit.s);
+            W = C.TALL_W;
+            H = L.fit.h;
+            bleed = L.fit.bleed;
+        }
+        enter(ctx, 'bg', () => ornateScreen(ctx, t, W, H, bleed, '', L.tall));
+        enter(ctx, 'bar', () => ornateTitle(ctx, 'FRIENDS', W, t, L.tall));
+        enter(ctx, 'panels', () => {
+            ctx.save();
+            ctx.translate(L.x, L.y);
+            ctx.scale(1 / UNIT, 1 / UNIT);
+            rankFrame(ctx, L.main, 44, t, 1.1);
+            drawFriends(ctx, v, L, t);
+            ctx.restore();
+        });
+        enter(ctx, 'hint', () =>
+            keyHints(
+                ctx,
+                [
+                    [['TAB'], 'PAGES'],
+                    [['▲', '▼'], 'CHOOSE'],
+                    [['ENTER'], 'ACTIONS'],
+                    [['ESC'], 'BACK'],
+                ],
+                W / 2,
+                touch
+                    ? [
+                          [['TAP'], 'A FRIEND OR BUTTON'],
+                          [['BACK'], 'RETURN'],
+                      ]
+                    : null,
+            ),
+        );
+        ctx.restore();
+    }
 }
 
 /** Draw the Friends board `v` in the main panel of `L`. */
