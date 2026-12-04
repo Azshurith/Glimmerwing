@@ -316,25 +316,22 @@ export function ornateScreen(
  */
 export function ornateTitle(ctx: CanvasRenderingContext2D, title: string, W: number, _t: number, tall: boolean): void {
     if (!title) return;
-    // Centred. On a phone the page's Back tab takes the top-left corner (about a quarter of the width): a heading
-    // too long to keep clear of it centred moves into the room right of it, and there its wings narrow first, then
-    // its letters shrink, until it fits.
-    let cx = W / 2,
-        size = tall ? 13.5 : 19,
+    // Always centred. On a phone the page's Back tab takes the top-left corner (about a quarter of the width), so a
+    // heading keeps as clear of the same width on the right: one too long for that room narrows its wings first,
+    // then shrinks its letters, until it fits.
+    const cx = W / 2;
+    let size = tall ? 13.5 : 19,
         wings = 1;
     const y = tall ? 21 : 16;
     if (tall) {
         ctx.font = `900 ${size}px ${TITLE}`;
-        const back = W * 0.27,
+        const room = W - 2 * W * 0.27,
             tw = ctx.measureText(title).width,
             reach = size * 2 * featherReach();
-        if (tw + reach > W - 2 * back) {
-            const room = W - back - 4;
-            cx = back + room / 2;
-            if (tw > room * 0.72) {
-                size *= (room * 0.72) / tw;
-                wings = 0.45;
-            } else wings = Math.max(0.45, Math.min(1, (room - tw) / reach));
+        if (tw + reach > room) {
+            wings = Math.max(0.45, (room - tw) / reach);
+            const fits = room / (tw + reach * wings);
+            if (fits < 1) size *= fits;
         }
     }
     featherTitle(ctx, title, cx, y, size, wings);
