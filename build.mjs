@@ -27,9 +27,9 @@ const js = out.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
 // for Node with the game's own simulation inside (src/server/: verify.ts and online.ts). The packages it uses stay
 // in node_modules. The game's data loads pictures with new Image(), which Node hasn't got, so a stand-in is put
 // in first; images and music are left out.
-for (const name of ['main', 'verify-worker'])
+for (const [name, entry] of [['main', 'main'], ['verify-worker', 'worker/VerifyWorker']])
     await build({
-        entryPoints: [`server/src/${name}.ts`],
+        entryPoints: [`server/src/${entry}.ts`],
         bundle: true,
         platform: 'node',
         format: 'cjs',
