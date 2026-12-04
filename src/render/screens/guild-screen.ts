@@ -1308,7 +1308,10 @@ function levelBar(parts: Part[], b: Box, level: number, xp: number): void {
     });
 }
 
-/** The stats card: members, place by trophies, and the leader with their face. */
+/**
+ * The stats card: members, place by trophies, and the leader (their face in the icon's place). Each line's label
+ * keeps to the room its value leaves, so a long name never runs into it.
+ */
 function statsCard(parts: Part[], b: Box, g: GuildSummary, tall: boolean): void {
     parts.push({
         draw: (ctx, t) => {
@@ -1316,9 +1319,12 @@ function statsCard(parts: Part[], b: Box, g: GuildSummary, tall: boolean): void 
             const rows: [string, string][] = [
                 ['Members', `${g.members} / ${g.cap}`],
                 ['Guild Rank', `#${g.rank}`],
-                ['Guild Leader', g.leader.name],
+                ['Leader', g.leader.name],
             ];
-            const rh = (b.h - 20) / 3;
+            const rh = (b.h - 20) / 3,
+                size = rh * 0.42,
+                left = b.x + 110,
+                right = b.x + b.w - 30;
             rows.forEach(([k, val], i) => {
                 const y = b.y + 10 + i * rh,
                     cy = y + rh / 2;
@@ -1326,33 +1332,26 @@ function statsCard(parts: Part[], b: Box, g: GuildSummary, tall: boolean): void 
                     ctx.fillStyle = 'rgba(214,204,250,0.15)';
                     ctx.fillRect(b.x + 20, y, b.w - 40, 2);
                 }
-                statIcon(ctx, i, b.x + 60, cy, rh * 0.42);
-                text(ctx, k, b.x + 110, cy + rh * 0.16, rh * 0.42, '#ffffff', 'left', b.w * 0.45, 700);
-                if (i === 2) {
-                    ctx.font = `900 ${rh * 0.42}px ${SANS}`;
-                    const nw = Math.min(ctx.measureText(val).width, b.w * 0.3);
+                if (i === 2)
                     medal(
                         ctx,
                         { rank: 0, name: val, avatar: g.leader.avatar, trophies: 0, me: false },
-                        b.x + b.w - 50 - nw - rh * 0.5,
+                        b.x + 60,
                         cy,
-                        rh * 0.38,
+                        rh * 0.36,
                         TONES[0],
                         t,
                         true,
                     );
-                }
-                text(
-                    ctx,
-                    val,
-                    b.x + b.w - 30,
-                    cy + rh * 0.16,
-                    rh * 0.42,
-                    '#ffe27a',
-                    'right',
-                    b.w * (tall ? 0.4 : 0.32),
-                    900,
-                );
+                else statIcon(ctx, i, b.x + 60, cy, i === 0 ? size * 1.25 : size);
+                // The value takes what it needs (up to most of the room), the label what's left of it.
+                ctx.font = `900 ${size}px ${SANS}`;
+                const room = right - left - 24,
+                    vw = Math.min(ctx.measureText(val).width, room * (tall ? 0.62 : 0.58));
+                ctx.font = `700 ${size}px ${SANS}`;
+                const kw = Math.min(ctx.measureText(k).width, room - vw);
+                text(ctx, k, left, cy + rh * 0.16, size, '#ffffff', 'left', kw, 700);
+                text(ctx, val, right, cy + rh * 0.16, size, '#ffe27a', 'right', vw, 900);
             });
         },
     });
@@ -1459,9 +1458,9 @@ function activityPanel(parts: Part[], b: Box, v: GuildView): void {
                 ctx.strokeStyle = on ? 'rgba(255,212,92,0.9)' : 'rgba(214,170,255,0.4)';
                 ctx.lineWidth = 3;
                 ctx.stroke();
-                if (icon === 'quest') questIcon(ctx, 'wins', r.x + 55, r.y + r.h / 2, r.h * 0.5, false);
-                else if (icon === 'war') swordsIcon(ctx, r.x + 55, r.y + r.h / 2, r.h * 0.5);
-                else statIcon(ctx, 1, r.x + 55, r.y + r.h / 2, r.h * 0.5);
+                if (icon === 'quest') questIcon(ctx, 'wins', r.x + 55, r.y + r.h / 2, r.h * 0.44, false);
+                else if (icon === 'war') swordsIcon(ctx, r.x + 55, r.y + r.h / 2, r.h * 0.66);
+                else statIcon(ctx, 1, r.x + 55, r.y + r.h / 2, r.h * 0.37);
                 text(ctx, label, r.x + 110, r.y + r.h * 0.63, r.h * 0.38, '#ffffff', 'left', r.w * 0.4, 800);
                 text(ctx, status, r.x + r.w - 80, r.y + r.h * 0.63, r.h * 0.34, color, 'right', r.w * 0.45, 900);
                 ctx.fillStyle = '#ffffff';
