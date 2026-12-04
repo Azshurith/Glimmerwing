@@ -11,6 +11,7 @@ import {
     Character,
     GameMap,
     ModeType,
+    MapMonster,
     Monster,
     QuestRow,
     RoleType,
@@ -110,7 +111,7 @@ export class CatalogController {
         /** The ids of the rows whose sheet (never read here) is filled. */
         const ids = async (rows: Promise<{ id: number }[]>) => new Set((await rows).map(r => r.id));
         try {
-            const [cs, ms, ts, chs, rs, ss, qs, mons, sheets, monsterSheets] = await Promise.all([
+            const [cs, ms, ts, chs, rs, ss, qs, placed, kinds, sheets, monsterSheets] = await Promise.all([
                 db.getRepository(Character).find(every),
                 db.getRepository(GameMap).find(every),
                 db.getRepository(ModeType).find(every),
@@ -118,7 +119,8 @@ export class CatalogController {
                 db.getRepository(RoleType).find(every),
                 db.getRepository(SkillRow).find(every),
                 db.getRepository(QuestRow).find(every),
-                db.getRepository(Monster).find({ order: { id: 'ASC' } }),
+                db.getRepository(MapMonster).find({ order: { id: 'ASC' } }),
+                db.getRepository(Monster).find(),
                 ids(
                     db.getRepository(Character).find({
                         select: { id: true },
@@ -142,6 +144,7 @@ export class CatalogController {
             this.skillTable = tableOf(ss);
             this.questTable = tableOf(qs);
             const art: CatalogArt = { characters: {}, maps: {} };
+            const kind = new Map(kinds.map(k => [k.id, k.code]));
             for (const c of cs)
                 if (sheets.has(c.id) && c.spriteAtlas) art.characters[c.code] = { v: version(c), atlas: c.spriteAtlas };
             for (const m of ms) {
@@ -150,9 +153,11 @@ export class CatalogController {
                     v: version(m),
                     cell: m.monsterCell,
                     overlay: m.monsterOverlayRow ?? 0,
-                    monsters: mons
-                        .filter(x => x.mapId === m.id)
-                        .map(x => ({ code: x.code, name: x.name, role: x.role, row: x.sheetRow })),
+                    // Each monster on its sheet: its kind's code, what it's called on this map, its role and row.
+                    monsters: placed.flatMap(x => {
+                        const code = x.mapId === m.id ? kind.get(x.monsterId) : undefined;
+                        return code ? [{ code, name: x.name, role: x.role, row: x.sheetRow }] : [];
+                    }),
                 };
             }
             this.art = art;

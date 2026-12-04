@@ -87,7 +87,7 @@ export class GameMap extends Timestamped {
     @Column({ type: 'varchar', length: 300, default: '' })
     blurb!: string;
 
-    /** Its monster sheet (a PNG; never read unless asked for), cell size and overlay row (see the monsters table). */
+    /** Its monster sheet (a PNG; never read unless asked for), cell size and overlay row (see maps_monsters). */
     @Column({ name: 'monster_sheet', type: 'mediumblob', nullable: true, select: false })
     monsterSheet!: Buffer | null;
 
@@ -139,17 +139,30 @@ export class ChannelType extends Timestamped {
     isEnabled!: boolean;
 }
 
-/** A monster on a map's sheet: its kind (code), name, what it plays in a formation, and its row. */
+/** A kind of monster ('slime', 'bat'), whatever map it's on: its code and its own name. */
 @Entity('monsters')
 export class Monster extends Timestamped {
+    @PrimaryGeneratedColumn({ type: 'int', unsigned: true })
+    id!: number;
+
+    @Column({ type: 'varchar', length: 16 })
+    code!: string;
+
+    @Column({ type: 'varchar', length: 32 })
+    name!: string;
+}
+
+/** A monster on a map's sheet: which kind, what it's called there, what it plays in a formation, and its row. */
+@Entity('maps_monsters')
+export class MapMonster extends Timestamped {
     @PrimaryGeneratedColumn({ type: 'int', unsigned: true })
     id!: number;
 
     @Column({ name: 'map_id', type: 'int', unsigned: true })
     mapId!: number;
 
-    @Column({ type: 'varchar', length: 16 })
-    code!: string;
+    @Column({ name: 'monster_id', type: 'int', unsigned: true })
+    monsterId!: number;
 
     @Column({ type: 'varchar', length: 32 })
     name!: string;

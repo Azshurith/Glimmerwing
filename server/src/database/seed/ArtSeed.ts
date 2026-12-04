@@ -1,11 +1,12 @@
 // The art the database starts with: the game's own files (assets/, beside dist/). A fairy or map whose sheet is
-// still empty gets the bundled one, and every monster on a bundled sheet gets a row; anything already there is
-// left alone, so art changed in the database stays. (Emptying a sheet puts the bundled one back at the next start.)
+// still empty gets the bundled one, and every monster on a bundled sheet gets a row (its kind in monsters, its
+// place on the map's sheet in maps_monsters); anything already there is left alone, so art changed in the database
+// stays. (Emptying a sheet puts the bundled one back at the next start.)
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { IsNull } from 'typeorm';
+import { In, IsNull } from 'typeorm';
 import type { EntityManager } from 'typeorm';
-import { Character, GameMap, Monster } from '@server/database/entities/Catalog';
+import { Character, GameMap, MapMonster, Monster } from '@server/database/entities/Catalog';
 import { FAIRIES } from '@/data/characters';
 import { MAPS } from '@/data/maps';
 import { bundledMonsters } from '@/data/monsters';
@@ -58,11 +59,28 @@ export async function seedArt(db: EntityManager): Promise<void> {
                     : sheet.roster.includes(k)
                       ? 'plain'
                       : null;
-        const rows = (Object.entries(sheet.rows) as [MonsterKind, number][]).flatMap(([kind, row]) => {
+        const placed = (Object.entries(sheet.rows) as [MonsterKind, number][]).flatMap(([kind, row]) => {
             const r = role(kind);
-            return r ? [{ mapId: map.id, code: kind, name: sheet.names[kind] ?? kind, role: r, sheetRow: row }] : [];
+            return r ? [{ kind, row, role: r }] : [];
         });
-        // Each monster once a map (by its code): one already there is left alone.
-        if (rows.length) await db.createQueryBuilder().insert().into(Monster).values(rows).orIgnore().execute();
+        if (!placed.length) continue;
+        // Each kind once (a bat flies over the Cave and the Castle alike), named after itself.
+        await db
+            .createQueryBuilder()
+            .insert()
+            .into(Monster)
+            .values(placed.map(p => ({ code: p.kind, name: p.kind.charAt(0).toUpperCase() + p.kind.slice(1) })))
+            .orIgnore()
+            .execute();
+        const kinds = await db.find(Monster, { where: { code: In(placed.map(p => p.kind)) }, withDeleted: true });
+        const idOf = new Map(kinds.map(k => [k.code, k.id]));
+        // And each on this map's sheet, called what it's called here (one already there is left alone).
+        const rows = placed.flatMap(p => {
+            const monsterId = idOf.get(p.kind);
+            return monsterId === undefined
+                ? []
+                : [{ mapId: map.id, monsterId, name: sheet.names[p.kind] ?? p.kind, role: p.role, sheetRow: p.row }];
+        });
+        if (rows.length) await db.createQueryBuilder().insert().into(MapMonster).values(rows).orIgnore().execute();
     }
 }

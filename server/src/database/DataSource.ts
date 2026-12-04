@@ -6,6 +6,7 @@ import {
     Character,
     GameMap,
     ModeType,
+    MapMonster,
     Monster,
     QuestRow,
     RoleType,
@@ -45,6 +46,7 @@ import { GuildSkills1763251200011 } from '@server/database/migrations/1763251200
 import { GuildCatalogs1763251200012 } from '@server/database/migrations/1763251200012-guild-catalogs';
 import { CatalogTexts1763251200013 } from '@server/database/migrations/1763251200013-catalog-texts';
 import { ForeignKeysFirst1763251200014 } from '@server/database/migrations/1763251200014-foreign-keys-first';
+import { MapsMonsters1763251200015 } from '@server/database/migrations/1763251200015-maps-monsters';
 import { seedGuildCatalog } from '@server/database/seed/GuildCatalogSeed';
 
 /** Every table's entity. */
@@ -70,6 +72,7 @@ export const ENTITIES = [
     GameMap,
     ModeType,
     ChannelType,
+    MapMonster,
     Monster,
     RoleType,
     SkillRow,
@@ -108,6 +111,7 @@ export function dataSource(env: NodeJS.ProcessEnv = process.env): DataSource {
             GuildCatalogs1763251200012,
             CatalogTexts1763251200013,
             ForeignKeysFirst1763251200014,
+            MapsMonsters1763251200015,
         ],
         migrationsTableName: 'migrations',
         synchronize: false,
