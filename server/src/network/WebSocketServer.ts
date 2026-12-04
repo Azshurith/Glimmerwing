@@ -14,10 +14,14 @@
 //                                     {t:'result', wins, progress, trophyDelta, unlocked, newStages, code}
 //                                     {t:'pong', at} {t:'peerLeft'}
 //
-// A game also keeps a connection of its own open while it runs, for news that can't wait:
+// A game also keeps a connection of its own open while it runs: every request it makes goes over it (each a class
+// in requests/<area>/, named by its method and path), and news that can't wait comes down it:
+//   {t:'req', id, method, path, body?, token?}  {t:'res', id, status, data}  the request's answer (data.error if
+//                                                                              status is 400 or more)
 //   {t:'live', token, where}          {t:'friends'}                   the friend list changed: fetch it again
 //   {t:'where', where}                {t:'presence', id, status, seen} a friend or guildmate came, went or moved
-//                                     {t:'dm', from}                  a friend sent a private message
+//                                     {t:'chat', channel, message}    a new message in World or guild chat
+//                                     {t:'dm', from, message}         a friend sent a private message
 import { createHash } from 'node:crypto';
 import type { IncomingMessage, Server } from 'node:http';
 import type { Duplex } from 'node:stream';
@@ -25,7 +29,8 @@ import { Connection, frame } from './Connection';
 import { SocketRequestFactory } from '@server/requests/SocketRequest';
 import type { Services } from '@server/interfaces';
 
-const MAX_MSG = 64 * 1024;
+/** The biggest message taken: a finished game's replay, the largest thing a game sends. */
+const MAX_MSG = 5 * 1024 * 1024;
 
 /** The WebSocket server. */
 export class WebSocketServer {
@@ -67,7 +72,10 @@ export class WebSocketServer {
                 `Sec-WebSocket-Accept: ${accept}\r\n\r\n`,
         );
         (socket as Duplex & { setNoDelay?: (b: boolean) => void }).setNoDelay?.(true);
-        const c = new Connection(socket);
+        const ip = String(req.headers['x-forwarded-for'] ?? req.socket.remoteAddress ?? '')
+            .split(',')[0]
+            .trim();
+        const c = new Connection(socket, ip);
         this.clients.add(c);
         socket.on('data', (d: Buffer) => this.onData(c, d));
         socket.on('close', () => this.drop(c));

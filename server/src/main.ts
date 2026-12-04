@@ -63,7 +63,7 @@ async function main(): Promise<void> {
     sockets = new WebSocketServer(server, services);
     server.listen(PORT, () =>
         console.warn(
-            `Glimmerwing server on http://localhost:${PORT}  (WebSocket at /ws, API at /api, ` +
+            `Glimmerwing server on http://localhost:${PORT}  (WebSocket at /ws for play and every request, pictures at /api/art, ` +
                 `${store ? 'saves in MariaDB' : 'no database: saves stay in the browser'})`,
         ),
     );

@@ -1,4 +1,5 @@
-// Friends: what the API hands out about them, and their presence.
+// Friends: what the server hands out about them, and their presence.
+import type { ChatMessage } from './account';
 
 /** Where a friend is: in the menus, in the lobby, in a match, or away. */
 export type FriendStatus = 'online' | 'lobby' | 'match' | 'offline';
@@ -47,7 +48,18 @@ export interface FriendAddResponse {
 
 /**
  * News the server sends a game over its live connection: the friend list changed (fetch it again), a friend or
- * guildmate came, went or moved, or a friend sent a private message.
+ * guildmate came, went or moved, a new message in World or guild chat, or a friend sent a private message.
  */
 export type LiveNews =
-    { t: 'friends' } | { t: 'presence'; id: number; status: FriendStatus; seen: string } | { t: 'dm'; from: number };
+    | { t: 'friends' }
+    | { t: 'presence'; id: number; status: FriendStatus; seen: string }
+    | { t: 'chat'; channel: string; message: ChatMessage }
+    | { t: 'dm'; from: number; message?: ChatMessage };
+
+/** A request's answer over the live connection: its id, status and data (`data.error` for a refusal). */
+export interface LiveAnswer {
+    t: 'res';
+    id: number;
+    status: number;
+    data: unknown;
+}

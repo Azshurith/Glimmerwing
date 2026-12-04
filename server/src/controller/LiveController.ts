@@ -57,6 +57,11 @@ export class LiveController {
         liveGone(c.player.id, c);
     }
 
+    /** Send news to every live connection (a World chat message). */
+    broadcast(msg: object): void {
+        for (const mine of this.lives.values()) for (const c of mine) c.send(msg);
+    }
+
     /** Send news to every live connection of the players `ids`. */
     notify(ids: Iterable<number>, msg: object): void {
         for (const id of new Set(ids)) for (const c of this.lives.get(id) ?? []) c.send(msg);

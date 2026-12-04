@@ -16,6 +16,8 @@ import type { ChatMessage, PlayerLook } from '@/types';
 /** How often new messages are asked for (ms): with the panel open, and with it closed (for the ticker). */
 const POLL_OPEN = 2500;
 const POLL_CLOSED = 8000;
+/** How often to ask anyway while messages arrive by themselves over the live connection (ms). */
+const POLL_LIVE = 30_000;
 /** The most messages kept and shown. */
 const KEEP = 100;
 
@@ -127,6 +129,10 @@ export function initChatPanel(d: ChatPanelDeps): { sync: () => void } {
     picker.className = 'chat-friends';
     picker.hidden = true;
     log.before(picker);
+    /** Whether each conversation's history has been fetched (a message pushed before then waits for it). */
+    let worldLoaded = false,
+        guildLoaded = false,
+        directLoaded = false;
     let last = 0,
         timer = 0,
         busy = false,
@@ -235,6 +241,7 @@ export function initChatPanel(d: ChatPanelDeps): { sync: () => void } {
             friend = id;
             direct = [];
             directLast = 0;
+            directLoaded = false;
         }
         picker.hidden = id === null;
         const f = d.account.friends?.friends.find(x => x.id === id);
@@ -257,28 +264,26 @@ export function initChatPanel(d: ChatPanelDeps): { sync: () => void } {
         }
         busy = true;
         try {
-            add(await apiCall<ChatMessage[]>(base, 'GET', `/chat/world?after=${last}&limit=50`));
+            add(await apiCall<ChatMessage[]>('GET', `/chat/world?after=${last}&limit=50`));
+            worldLoaded = true;
             const token = d.account.token;
             if (guild && token)
                 addGuild(
-                    await apiCall<ChatMessage[]>(
-                        base,
-                        'GET',
-                        `/me/guild/chat?after=${guildLast}&limit=50`,
-                        undefined,
-                        token,
-                    ),
+                    await apiCall<ChatMessage[]>('GET', `/me/guild/chat?after=${guildLast}&limit=50`, undefined, token),
                 );
+            if (guild && token) guildLoaded = true;
             if (friend !== null && token) {
                 const who = friend;
                 const got = await apiCall<ChatMessage[]>(
-                    base,
                     'GET',
                     `/me/direct/${who}?after=${directLast}&limit=50`,
                     undefined,
                     token,
                 );
-                if (who === friend) addDirect(got);
+                if (who === friend) {
+                    addDirect(got);
+                    directLoaded = true;
+                }
             }
         } catch {
             /* try again next time */
@@ -290,12 +295,22 @@ export function initChatPanel(d: ChatPanelDeps): { sync: () => void } {
             }
         }
     };
-    // A friend's message arrives at once when it's their conversation showing (the live connection says so).
-    d.account.onDirect = from => {
-        if (from === friend) void poll();
+    // New messages come over the live connection the moment they're sent: shown at once once that conversation's
+    // history is here (until then the next fetch brings them with it).
+    d.account.onChat = (channel, message) => {
+        if (channel === 'world' && worldLoaded) add([message]);
+        else if (channel === 'guild' && guildLoaded) addGuild([message]);
+    };
+    d.account.onDirect = (from, message) => {
+        if (from !== friend) return;
+        if (message && directLoaded) addDirect([message]);
+        else void poll();
     };
 
-    /** Keep asking while the lobby shows: every POLL_OPEN with the panel open, POLL_CLOSED without. */
+    /**
+     * Keep asking while the lobby shows, in case a message was missed: every POLL_LIVE while the live connection
+     * brings them, else every POLL_OPEN with the panel open and POLL_CLOSED without.
+     */
     const schedule = () => {
         clearTimeout(timer);
         if (!polling) return;
@@ -304,7 +319,7 @@ export function initChatPanel(d: ChatPanelDeps): { sync: () => void } {
                 await poll();
                 schedule();
             },
-            shown ? POLL_OPEN : POLL_CLOSED,
+            d.account.live ? POLL_LIVE : shown ? POLL_OPEN : POLL_CLOSED,
         );
     };
 
@@ -428,7 +443,6 @@ export function initChatPanel(d: ChatPanelDeps): { sync: () => void } {
             const to = friend,
                 inGuild = guild;
             const m = await apiCall<ChatMessage>(
-                base,
                 'POST',
                 inGuild ? '/me/guild/chat' : to === null ? '/chat/world' : `/me/direct/${to}`,
                 { body: text },
