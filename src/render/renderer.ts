@@ -78,6 +78,9 @@ export class Renderer {
     /** The map select cards' scenery, each drawn into its own canvas (see mapSelect). */
     private mapCards: HTMLCanvasElement[] = [];
     private mapFrame = 0;
+    /** The lobby's mode picker tiles' scenery, each drawn into its own canvas (see lobby), and a frame count. */
+    private modeTiles: { c: HTMLCanvasElement; map: string; at: number }[] = [];
+    private tileFrame = 0;
     private profileScreen: ProfileScreen;
     private rankingScreen: RankingScreen;
     private friendsScreen: FriendsScreen;
@@ -723,7 +726,10 @@ export class Renderer {
     lobby(v: LobbyView, time: number): void {
         const ctx = this.ctx;
         this.scenery.budget = 6;
-        this.lobbyScreen.draw(v, time, this.layout, this.viewH, this.viewX, (map, x, y, w, h) => {
+        this.tileFrame++;
+        let tile = 0,
+            refreshed = false;
+        const live = (map: string, x: number, y: number, w: number, h: number) => {
             ctx.save();
             ctx.beginPath();
             ctx.rect(x, y, w, h);
@@ -731,6 +737,36 @@ export class Renderer {
             ctx.translate(x, y);
             this.scenery.draw(ctx, 4242, time * 1.2, time, w, h, mapById(map) ?? undefined);
             ctx.restore();
+        };
+        this.lobbyScreen.draw(v, time, this.layout, this.viewH, this.viewX, live, (map, x, y, w, h) => {
+            // The mode picker's tiles: each its map's scenery drawn into a canvas of its own at a reduced scale,
+            // one tile's picture brought up to date a frame (the stalest one, every few frames at most), then
+            // copied in every frame. Five live sceneries a frame made the picker crawl.
+            const i = tile++;
+            const px = ctx.getTransform().a;
+            const k = 0.62;
+            const cw = Math.max(1, Math.round(w * px * k)),
+                ch = Math.max(1, Math.round(h * px * k));
+            let s = this.modeTiles[i] as (typeof this.modeTiles)[number] | undefined;
+            if (s?.map !== map || s.c.width !== cw || s.c.height !== ch) {
+                const c = document.createElement('canvas');
+                c.width = cw;
+                c.height = ch;
+                s = { c, map, at: -1 };
+                this.modeTiles[i] = s;
+            }
+            // New pictures go first, one a frame so opening the picker never stalls; then each in its turn.
+            const anyNew = this.modeTiles.some(o => o.at < 0);
+            if (!refreshed && (anyNew ? s.at < 0 : this.tileFrame % this.modeTiles.length === i)) {
+                refreshed = true;
+                const oc = s.c.getContext('2d')!;
+                oc.setTransform(px * k, 0, 0, px * k, 0, 0);
+                this.scenery.patient = true;
+                this.scenery.draw(oc, 4242, time * 1.2, time, w, h, mapById(map) ?? undefined);
+                this.scenery.patient = false;
+                s.at = time;
+            }
+            if (s.at >= 0) ctx.drawImage(s.c, x, y, w, h);
         });
         this.scenery.budget = 2;
     }

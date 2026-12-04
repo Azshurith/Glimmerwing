@@ -306,10 +306,19 @@ export class LobbyScreen {
     constructor(private ctx: CanvasRenderingContext2D) {}
 
     /**
-     * Draw the lobby. `stage` paints a map's scenery over a rectangle; `bleed` is how far a widened landscape view
-     * reaches past each side.
+     * Draw the lobby. `stage` paints a map's scenery over a rectangle, and `tile` the same for the mode picker's
+     * tiles (from a picture refreshed now and then, as five sceneries a frame would be too slow); `bleed` is how far
+     * a widened landscape view reaches past each side.
      */
-    draw(v: LobbyView, t: number, layout: Layout, h: number, bleed: number, stage: StagePainter): void {
+    draw(
+        v: LobbyView,
+        t: number,
+        layout: Layout,
+        h: number,
+        bleed: number,
+        stage: StagePainter,
+        tile: StagePainter = stage,
+    ): void {
         const ctx = this.ctx;
         const tall = layout === 'tall';
         ctx.save();
@@ -395,7 +404,7 @@ export class LobbyScreen {
             );
         }
         if (lay.friendsClose && v.friendsSlide > 0) this.friendsDrawer(v, lay, lay.friendsClose, t, W, H, bleed);
-        if (v.picking) this.modePicker(v, lay, t, stage, W, H, bleed, tall);
+        if (v.picking) this.modePicker(v, lay, t, tile, W, H, bleed, tall);
         if (v.roadOpen) this.trophyRoad(v, lay, t, stage, W, H, bleed, tall);
         ctx.restore();
     }
@@ -982,19 +991,25 @@ export class LobbyScreen {
             ctx.closePath();
         };
         ctx.save();
-        if (m.off) {
-            ctx.filter = 'grayscale(1)';
-            ctx.globalAlpha = 0.75;
-        }
-        ctx.save();
+        if (m.off) ctx.globalAlpha = 0.75;
         if (on) {
-            ctx.shadowColor = m.off ? '#9a9a9a' : '#ffb43c';
-            ctx.shadowBlur = 18 + 4 * Math.sin(t * 5);
+            // A soft glow round the tile with the cursor: widening strokes fading out (a shadow blur this big
+            // costs several milliseconds a frame).
+            const pulse = 1 + 0.2 * Math.sin(t * 5);
+            ctx.save();
+            ctx.lineJoin = 'round';
+            ctx.strokeStyle = m.off ? '#9a9a9a' : '#ffb43c';
+            for (let k = 4; k >= 1; k--) {
+                ctx.globalAlpha = 0.07 * pulse;
+                ctx.lineWidth = k * 4.5 * pulse;
+                diamond(d);
+                ctx.stroke();
+            }
+            ctx.restore();
         }
         ctx.fillStyle = '#140c30';
         diamond(d);
         ctx.fill();
-        ctx.restore();
         ctx.save();
         diamond(d - 1);
         ctx.clip();
@@ -1038,6 +1053,15 @@ export class LobbyScreen {
             ctx.font = `700 6.5px ${SANS}`;
             ctx.fillStyle = 'rgba(239,230,255,0.85)';
             ctx.fillText(m.sub, x, y + d * 0.52, d * 0.95);
+        }
+        if (m.off) {
+            // Greyed: every colour on the tile taken out by a blend over it alone (a canvas filter would draw the
+            // tile through a whole-screen layer every frame).
+            ctx.globalAlpha = 1;
+            ctx.globalCompositeOperation = 'saturation';
+            ctx.fillStyle = '#808080';
+            diamond(d + 1.5);
+            ctx.fill();
         }
         ctx.restore();
         if (m.off) {
