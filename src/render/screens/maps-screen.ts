@@ -315,13 +315,7 @@ export class MapsScreen {
             draw();
             ctx.restore();
         };
-        enter(ctx, 'bar', () =>
-            inFit(f.title, () => {
-                const b = MOCK.title;
-                KIT.draw(ctx, 'title', b[0], b[1], b[2], b[3]);
-                KIT.glint(ctx, 'title', b[0], b[1], b[2], b[3], t, 0.2, 7);
-            }),
-        );
+        enter(ctx, 'bar', () => ornateTitle(ctx, 'MAPS', C.VIEW_W, t, false));
         enter(ctx, 'panels', () => inFit(f.right, () => demoFrame(ctx, d)), { dx: 22 });
         enter(ctx, 'panels', () => inFit(f.left, () => this.paintedInfo(map, v.index, locked, stage, t, f.infoR)), {
             dx: -22,

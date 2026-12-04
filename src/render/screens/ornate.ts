@@ -1,9 +1,9 @@
 // The ornate night look shared by the lobby and the Characters screen: a purple night over a still lake, a great
 // planet rising behind the middle, purple clouds and pines along the horizon, flowers in the corners; and panels,
 // plates and headings framed in gold.
-import { kitReady, kitTitle } from './kit-ui';
-import { arcadeText, sparkle } from '@/render/draw';
-import { ARCADE } from '@/render/theme';
+import { featherReach, featherTitle } from './heading';
+import { sparkle } from '@/render/draw';
+import { ARCADE, TITLE } from '@/render/theme';
 import { roundRect } from './emblems';
 import type { KeyHint } from '@/types';
 import lakeUrl from '@/../assets/backgrounds/lobby-lake.jpg';
@@ -273,59 +273,6 @@ export function gem(ctx: CanvasRenderingContext2D, x: number, y: number, r: numb
     ctx.fill();
 }
 
-/**
- * A heading in gold with a pair of gold wings either side and a swooping gold line under it ending in a star, centred
- * on (cx, y), `size` high.
- */
-export function wingedTitle(
-    ctx: CanvasRenderingContext2D,
-    text: string,
-    cx: number,
-    y: number,
-    size: number,
-    t: number,
-): void {
-    ctx.font = `${size}px ${ARCADE}`;
-    const tw = ctx.measureText(text).width;
-    arcadeText(ctx, text, cx, y + size * 0.38, size, ['#fff7d8', '#ffd98a', '#e0a040'], 'center');
-    for (const dir of [-1, 1]) {
-        const wx = cx + dir * (tw / 2 + size * 0.5);
-        wing(ctx, wx, y, size * 0.9, dir);
-    }
-    // The swoop under it.
-    const half = tw / 2 + size * 3;
-    ctx.strokeStyle = goldGradient(ctx, y, y + size);
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.moveTo(cx - half, y + size * 0.55);
-    ctx.quadraticCurveTo(cx, y + size * 1.25, cx + half, y + size * 0.55);
-    ctx.stroke();
-    ctx.fillStyle = '#fff3c0';
-    sparkle(ctx, cx, y + size * 0.92, size * 0.35 + Math.abs(Math.sin(t * 2)) * size * 0.1);
-}
-
-/** A wing (gold unless `fill` says otherwise) spreading `dir` (−1 left, 1 right) from (x, y), `s` across: three swept feathers. */
-export function wing(
-    ctx: CanvasRenderingContext2D,
-    x: number,
-    y: number,
-    s: number,
-    dir: number,
-    fill: string | CanvasGradient = goldGradient(ctx, y - s * 0.6, y + s * 0.4),
-): void {
-    ctx.fillStyle = fill;
-    for (let i = 0; i < 3; i++) {
-        const len = s * (1 - i * 0.22),
-            yy = y - s * 0.32 + i * s * 0.26;
-        ctx.beginPath();
-        ctx.moveTo(x, yy);
-        ctx.quadraticCurveTo(x + dir * len * 0.55, yy - s * 0.3, x + dir * len, yy - s * 0.18);
-        ctx.quadraticCurveTo(x + dir * len * 0.6, yy + s * 0.08, x, yy + s * 0.16);
-        ctx.closePath();
-        ctx.fill();
-    }
-}
-
 /** The shape of a frame for `b` with a little notch-and-star crest at the middle of its top, for portraits. */
 export function crest(ctx: CanvasRenderingContext2D, cx: number, y: number, s: number, t: number): void {
     ctx.fillStyle = goldGradient(ctx, y - s, y + s);
@@ -363,28 +310,28 @@ export function ornateScreen(
     ornateTitle(ctx, title, W, t, tall);
 }
 
-/** Just the winged heading of `ornateScreen`, for a screen that paints its own background. */
+/**
+ * Just the winged heading of `ornateScreen`, for a screen that paints its own background: the same heading, at the
+ * same size and height, on every menu screen (`featherTitle`).
+ */
 export function ornateTitle(ctx: CanvasRenderingContext2D, title: string, W: number, t: number, tall: boolean): void {
     if (!title) return;
-    // Centred. On a phone the page's Back tab takes the top-left corner, so a long heading shrinks until its wings
-    // keep clear of it (and of the same room on the right): a heading `size` high is about its text plus 7.5 sizes.
+    // Centred. On a phone the page's Back tab takes the top-left corner, so a long heading's wings narrow first, then
+    // its letters shrink, until it keeps clear of it (and of the same room on the right).
     const cx = W / 2,
-        y = tall ? 18 : 14;
-    let size = tall ? 10.5 : 15,
+        y = tall ? 20 : 13;
+    let size = tall ? 11 : 15,
         wings = 1;
     if (tall) {
-        // The text keeps its size as long as it can; the wings (about 7.5 sizes for the pair) narrow first.
-        ctx.font = `${size}px ${ARCADE}`;
-        const room = W * 0.5,
+        ctx.font = `900 ${size}px ${TITLE}`;
+        const room = W * 0.56,
             tw = ctx.measureText(title).width;
-        if (tw > room * 0.7) {
-            size *= (room * 0.7) / tw;
-            wings = 0.4;
-        } else wings = Math.min(1, (room - tw) / (size * 7.5));
+        if (tw > room * 0.68) {
+            size *= (room * 0.68) / tw;
+            wings = 0.45;
+        } else wings = Math.max(0.45, Math.min(1, (room - tw) / (size * 2 * featherReach())));
     }
-    // The kit's gold wings and divider once its picture has loaded.
-    if (kitReady()) kitTitle(ctx, title, cx, y, size, wings);
-    else wingedTitle(ctx, title, cx, y, size, t);
+    featherTitle(ctx, title, cx, y, size, t, wings);
 }
 
 /** How the key hints along every screen's foot are placed: canvas pixels to a view unit, set by the renderer each frame. */

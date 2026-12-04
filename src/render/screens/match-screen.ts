@@ -11,13 +11,10 @@ import { ARCADE, FONT, SANS } from '@/render/theme';
 import { roundRect } from './emblems';
 import { tallMenuFit } from './menu-fit';
 import { drawKit } from './kit';
-import { PieceAtlas, shine } from './kit';
+import { shine } from './kit';
 import { kitReady, mockBox } from './kit-ui';
 import type { MockFit } from './kit-ui';
-import kitUrl from '@/../assets/ui/match-kit.png';
-import goldUrl from '@/../assets/ui/match-kit-gold.png';
-import { MATCH_KIT } from '@/data/match-kit';
-import { drawMedal, drawPlayerCard, playerCardReady } from './profile-screen';
+import { drawMedal, drawPlayerCard } from './profile-screen';
 import { enter } from '@/render/transition';
 import { goldGradient, keyHints, ornateScreen, ornateTitle, pointed } from './ornate';
 import { glassPanel, goldRoundFrame } from './roster-screen';
@@ -76,9 +73,6 @@ const MARKS: Record<HighlightKind, { letter: string; colour: string; name: strin
     bomb: { letter: 'B', colour: '#c9b8ff', name: 'BOMB' },
     ko: { letter: 'X', colour: '#ff5470', name: 'KO' },
 };
-
-/** The match details' painted pieces (`tools/extract-screen-kit.py match`), used in landscape once loaded. */
-const KIT = new PieceAtlas(kitUrl, goldUrl, MATCH_KIT);
 
 /**
  * The painted landscape screen's layout, in its mockups' 2x pixels: the part fitted to the view, and the boxes of
@@ -175,7 +169,7 @@ function overviewRoom(L: number, R: number) {
 }
 
 /** Whether the landscape screen is drawn from its painted pieces (once they've loaded). */
-const painted = () => KIT.ready() && kitReady() && playerCardReady();
+const painted = () => kitReady();
 
 /** Where the tabs, the graph tabs and the buttons sit, in design units (`dy`: the tall screen's shift down). */
 function designLayout(layout: Layout, dy: number): { tabs: Box[]; graphs: Box[]; watch: Box; copy: Box } {
@@ -317,12 +311,10 @@ export class MatchScreen {
         const { f, L, R } = matchFits(bleed);
         ctx.save();
         enter(ctx, 'bg', () => ornateScreen(ctx, t, W, H, bleed, '', false));
+        enter(ctx, 'bar', () => ornateTitle(ctx, 'MATCH DETAILS', W, t, false));
         ctx.save();
         ctx.translate(f.x, f.y);
         ctx.scale(f.s, f.s);
-        enter(ctx, 'bar', () =>
-            this.piece('title', [MID - MOCK.title[2] / 2, MOCK.title[1], MOCK.title[2], MOCK.title[3]], 0),
-        );
         MOCK.tabs.forEach((b, i) =>
             enter(ctx, 'buttons', () => this.paintedTab(b, TAB_LABELS[MATCH_TABS[i]], MATCH_TABS[i] === v.tab, 56), {
                 i,
@@ -360,12 +352,6 @@ export class MatchScreen {
             enter(ctx, 'panels', () => this.graph(v, stats, false, W, bleed, mockBox(f, L + 160, py, R - L - 300, ph)));
         }
         ctx.restore();
-    }
-
-    /** Draws painted piece `name` filling box `b` (in the mockup's units), glinting if `phase` is given. */
-    private piece(name: string, b: readonly number[], phase?: number): void {
-        KIT.draw(this.ctx, name, b[0], b[1], b[2], b[3]);
-        if (phase !== undefined) KIT.glint(this.ctx, name, b[0], b[1], b[2], b[3], this.t, phase, 7);
     }
 
     /** A slanted tab drawn in code, gold when it's showing (lilac for the graphs' own tabs), with its label. */

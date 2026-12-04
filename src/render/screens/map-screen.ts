@@ -17,8 +17,8 @@ import type { MockFit } from './kit-ui';
 import { roundRect } from './emblems';
 import { goldEdge } from './lobby-screen';
 import { shine } from './kit';
-import { tracedPlate, tracedTitle } from './traced';
-import { keyHints } from './ornate';
+import { tracedPlate } from './traced';
+import { keyHints, ornateTitle } from './ornate';
 
 /** A traced card's shape, from its middle: its frame's box (chosen, and not), its window, and its name pill's line. */
 interface CardGeom {
@@ -271,13 +271,10 @@ export class MapScreen {
             draw();
             ctx.restore();
         };
+        // The heading, the same as every menu screen's, in view units.
+        enter(ctx, 'bar', () => ornateTitle(ctx, 'CHOOSE A STAGE', tall ? C.TALL_W : C.VIEW_W, t, tall));
         enter(ctx, 'bar', () =>
             inMock(() => {
-                // On a phone the heading keeps to the top of the screen, beside the Back button.
-                ctx.save();
-                if (tall) ctx.translate(0, (2 - f.y) / f.s);
-                tracedTitle(ctx, 'CHOOSE A STAGE', mock.title, t);
-                ctx.restore();
                 const [x, y, w, h] = mock.trophies;
                 tracedPlate(ctx, x, y, w, h, 46, t, 1, 'gold', 9);
                 drawTrophy(ctx, x + 110, y + h / 2, 52);
