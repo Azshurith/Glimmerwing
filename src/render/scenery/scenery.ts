@@ -90,6 +90,12 @@ export class SkyScenery {
     private view = { ox: 0, ww: 0, lanes: 1, gap: 0 };
     /** Sprites painted per frame at most (raised while a screen shows several maps at once). */
     budget = PAINT_BUDGET;
+    /**
+     * Set while drawing a small picture that can fill in over a few frames (the lobby's mode tiles): then a band
+     * of ground in view isn't painted at once, only `bandsLeft` of them a frame, as each costs a lot.
+     */
+    patient = false;
+    private bandsLeft = 1;
     private strips: HTMLImageElement[] = SCENERY_STRIPS.map(src => {
         const img = new Image();
         img.src = src;
@@ -118,6 +124,7 @@ export class SkyScenery {
     beginFrame(): void {
         this.frame++;
         this.painted = 0;
+        this.bandsLeft = 1;
         if (this.frame % 120 !== 0) return;
         const old = this.frame - KEEP_FRAMES;
         for (const [k, v] of this.art) if (v.used < old) this.art.delete(k);
@@ -198,8 +205,11 @@ export class SkyScenery {
             const gw = Math.max(GROUND_W, Math.ceil(w));
             const key = `${map.id}|${seed}|ground|${k}|${ox}|${gw}`;
             let c = this.art.get(key);
-            if (!c && (visible || this.painted < this.budget)) {
+            // Patient, even a band in view waits its turn: one band a frame, the ground's base colour until then.
+            const go = this.patient ? this.bandsLeft > 0 : visible || this.painted < this.budget;
+            if (!c && go) {
                 this.painted++;
+                this.bandsLeft--;
                 c = { art: plain(paintGround(map, seed, k * cellH, gw, cellH, ox)), used: 0 };
                 this.art.set(key, c);
             }
