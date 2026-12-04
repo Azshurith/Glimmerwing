@@ -15,49 +15,9 @@ export class Character extends Timestamped {
     @Column({ type: 'varchar', length: 32 })
     name!: string;
 
-    /**
-     * What the game says of her, the names of her charge shot, bomb, guardian and Extra Attack, and her own words for
-     * her shot and bomb ('' for the style's usual description).
-     */
+    /** What the game says of her (her skills' names and words are in characters_skills, her stats in characters_stats). */
     @Column({ type: 'varchar', length: 300, default: '' })
     blurb!: string;
-
-    @Column({ name: 'charge_name', type: 'varchar', length: 40, default: '' })
-    chargeName!: string;
-
-    @Column({ name: 'bomb_name', type: 'varchar', length: 40, default: '' })
-    bombName!: string;
-
-    @Column({ name: 'guardian_name', type: 'varchar', length: 40, default: '' })
-    guardianName!: string;
-
-    @Column({ name: 'extra_name', type: 'varchar', length: 40, default: '' })
-    extraName!: string;
-
-    @Column({ name: 'shot_text', type: 'varchar', length: 200, default: '' })
-    shotText!: string;
-
-    @Column({ name: 'bomb_text', type: 'varchar', length: 200, default: '' })
-    bombText!: string;
-
-    /** Her stats (multipliers, and the counter boost in levels); null until the seed fills them from the game. */
-    @Column({ type: 'decimal', precision: 5, scale: 3, nullable: true, transformer: asNumber })
-    speed!: number | null;
-
-    @Column({ type: 'decimal', precision: 5, scale: 3, nullable: true, transformer: asNumber })
-    burst!: number | null;
-
-    @Column({ name: 'charge_time', type: 'decimal', precision: 5, scale: 3, nullable: true, transformer: asNumber })
-    chargeTime!: number | null;
-
-    @Column({ type: 'decimal', precision: 5, scale: 3, nullable: true, transformer: asNumber })
-    hitbox!: number | null;
-
-    @Column({ name: 'fever_time', type: 'decimal', precision: 5, scale: 3, nullable: true, transformer: asNumber })
-    feverTime!: number | null;
-
-    @Column({ name: 'counter_boost', type: 'tinyint', unsigned: true, nullable: true })
-    counterBoost!: number | null;
 
     /** Her spritesheet (a PNG; never read unless asked for) and its layout, or null for a fairy drawn in code. */
     @Column({ name: 'sprite_sheet', type: 'mediumblob', nullable: true, select: false })
@@ -195,7 +155,8 @@ export class RoleType extends Timestamped {
 }
 
 /**
- * A guild skill: its name and words, what it gives (effect_base and effect_step a level, read as effect_label and
+ * A skill: a guild skill, or one of the skills every fairy has (her shot, charge shot, bomb, guardian and Extra Attack,
+ * which characters_skills names her own way). A guild skill has its name and words, what it gives (effect_base and effect_step a level, read as effect_label and
  * effect_unit), its highest level and the EXP its first level takes, and its place in the tree. One that's disabled
  * (or deleted) can't be seen or grown, and gives what it would before its first level.
  */
@@ -203,6 +164,10 @@ export class RoleType extends Timestamped {
 export class SkillRow extends Timestamped {
     @PrimaryGeneratedColumn({ type: 'int', unsigned: true })
     id!: number;
+
+    /** Its kind (types_skills): a guild's, or one every fairy has. */
+    @Column({ name: 'type_id', type: 'int', unsigned: true })
+    typeId!: number;
 
     @Column({ type: 'varchar', length: 24 })
     code!: string;
@@ -257,11 +222,15 @@ export class SkillRequirementRow extends Timestamped {
     level!: number;
 }
 
-/** A weekly guild quest: what to do together, how much, and the XP it brings. One that's disabled isn't set. */
+/** A quest (a guild's weekly one or a player's own): what to do, how much, and the XP it brings. One that's disabled isn't set. */
 @Entity('quests')
 export class QuestRow extends Timestamped {
     @PrimaryGeneratedColumn({ type: 'int', unsigned: true })
     id!: number;
+
+    /** Its kind (types_quests): a guild's weekly quest, or a player's own. */
+    @Column({ name: 'type_id', type: 'int', unsigned: true })
+    typeId!: number;
 
     @Column({ type: 'varchar', length: 16 })
     code!: string;
@@ -280,4 +249,70 @@ export class QuestRow extends Timestamped {
 
     @Column({ name: 'is_enabled', type: 'boolean', default: true })
     isEnabled!: boolean;
+}
+
+/** A kind of skill ('guild', 'character'), of quest ('guild', 'player') or a fairy's stat ('speed'): a type catalog. */
+abstract class TypeRow extends Timestamped {
+    @PrimaryGeneratedColumn({ type: 'int', unsigned: true })
+    id!: number;
+
+    @Column({ type: 'varchar', length: 16 })
+    code!: string;
+
+    @Column({ type: 'varchar', length: 32 })
+    name!: string;
+
+    /** Its place in its list. */
+    @Column({ name: 'sort_order', type: 'tinyint', unsigned: true, default: 0 })
+    sortOrder!: number;
+
+    @Column({ name: 'is_enabled', type: 'boolean', default: true })
+    isEnabled!: boolean;
+}
+
+/** The kinds of skill: the guilds' tree ('guild') and the skills every fairy has ('character'). */
+@Entity('types_skills')
+export class SkillType extends TypeRow {}
+
+/** The kinds of quest: a guild's weekly ones ('guild') and a player's own ('player'). */
+@Entity('types_quests')
+export class QuestType extends TypeRow {}
+
+/** The fairies' stats ('speed', 'burst', 'charge_time', 'hitbox', 'fever_time', 'counter_boost'). */
+@Entity('types_stats')
+export class StatType extends TypeRow {}
+
+/** A fairy's own skill: which of the skills every fairy has, and her name and words for it ('' for the usual). */
+@Entity('characters_skills')
+export class CharacterSkill extends Timestamped {
+    @PrimaryGeneratedColumn({ type: 'int', unsigned: true })
+    id!: number;
+
+    @Column({ name: 'character_id', type: 'int', unsigned: true })
+    characterId!: number;
+
+    @Column({ name: 'skill_id', type: 'int', unsigned: true })
+    skillId!: number;
+
+    @Column({ type: 'varchar', length: 40, default: '' })
+    name!: string;
+
+    @Column({ type: 'varchar', length: 200, default: '' })
+    description!: string;
+}
+
+/** One of a fairy's stats (a multiplier, or the counter boost in levels). */
+@Entity('characters_stats')
+export class CharacterStat extends Timestamped {
+    @PrimaryGeneratedColumn({ type: 'int', unsigned: true })
+    id!: number;
+
+    @Column({ name: 'character_id', type: 'int', unsigned: true })
+    characterId!: number;
+
+    @Column({ name: 'stat_id', type: 'int', unsigned: true })
+    statId!: number;
+
+    @Column({ type: 'decimal', precision: 6, scale: 3, transformer: asNumber })
+    value!: number;
 }

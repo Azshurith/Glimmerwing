@@ -9,16 +9,22 @@ import type { DataSource } from 'typeorm';
 import {
     ChannelType,
     Character,
+    CharacterSkill,
+    CharacterStat,
     GameMap,
     ModeType,
     MapMonster,
     Monster,
     QuestRow,
+    QuestType,
     RoleType,
     SkillRequirementRow,
     SkillRow,
+    SkillType,
+    StatType,
 } from '@server/database/entities/Catalog';
-import type { CatalogRow, CatalogTable } from '@server/interfaces';
+import { STAT_KEYS } from '@server/helper/FairyRows';
+import type { CatalogRow, CatalogTable, FairyRows } from '@server/interfaces';
 import { useCatalogTexts } from '@/data/catalog-texts';
 import { bundledStats, cleanStats } from '@/data/characters';
 import { GUILD_SKILLS, guildSkill } from '@/data/guild-skills';
@@ -27,6 +33,7 @@ import type {
     CatalogArt,
     CatalogFairy,
     CatalogResponse,
+    FairyStats,
     GuildQuestDef,
     GuildSkillCode,
     GuildSkillDef,
@@ -51,26 +58,35 @@ function tableOf(rows: CatalogRow[]): CatalogTable {
 }
 
 /** The catalog's texts and stats as GET /api/catalog sends them, from its rows (a stat not filled yet is left out). */
-function textsOf(cs: Character[], ms: GameMap[], ts: ModeType[]): Pick<CatalogResponse, 'fairies' | 'maps' | 'modes'> {
+function textsOf(
+    cs: Character[],
+    ms: GameMap[],
+    ts: ModeType[],
+    rows: FairyRows,
+): Pick<CatalogResponse, 'fairies' | 'maps' | 'modes'> {
     const fairies: Record<string, CatalogFairy> = {};
     for (const c of cs) {
-        const stats = cleanStats({
-            speed: c.speed,
-            burst: c.burst,
-            charge: c.chargeTime,
-            hitbox: c.hitbox,
-            feverTime: c.feverTime,
-            counterBoost: c.counterBoost,
-        });
+        /** Her name and words for the skill `code` ('' for the usual, or one she has no row for). */
+        const skill = (code: string) =>
+            rows.skills.find(x => x.characterId === c.id && rows.skillCode.get(x.skillId) === code) ?? {
+                name: '',
+                description: '',
+            };
+        const own: Partial<Record<keyof FairyStats, number>> = {};
+        for (const x of rows.stats) {
+            const key = x.characterId === c.id ? STAT_KEYS[rows.statCode.get(x.statId) ?? ''] : undefined;
+            if (key) own[key] = Number(x.value);
+        }
+        const stats = cleanStats(own);
         fairies[c.code] = {
             name: c.name,
             blurb: c.blurb,
-            chargeName: c.chargeName,
-            bombName: c.bombName,
-            guardianName: c.guardianName,
-            extraName: c.extraName,
-            shotText: c.shotText,
-            bombText: c.bombText,
+            chargeName: skill('charge').name,
+            bombName: skill('bomb').name,
+            guardianName: skill('guardian').name,
+            extraName: skill('extra').name,
+            shotText: skill('shot').description,
+            bombText: skill('bomb').description,
             stats: stats ?? bundledStats(c.code),
         };
     }
@@ -111,7 +127,24 @@ export class CatalogController {
         /** The ids of the rows whose sheet (never read here) is filled. */
         const ids = async (rows: Promise<{ id: number }[]>) => new Set((await rows).map(r => r.id));
         try {
-            const [cs, ms, ts, chs, rs, ss, qs, placed, kinds, sheets, monsterSheets] = await Promise.all([
+            const [
+                cs,
+                ms,
+                ts,
+                chs,
+                rs,
+                ss,
+                qs,
+                placed,
+                kinds,
+                own,
+                stats,
+                skillTypes,
+                questTypes,
+                statTypes,
+                sheets,
+                monsterSheets,
+            ] = await Promise.all([
                 db.getRepository(Character).find(every),
                 db.getRepository(GameMap).find(every),
                 db.getRepository(ModeType).find(every),
@@ -121,6 +154,11 @@ export class CatalogController {
                 db.getRepository(QuestRow).find(every),
                 db.getRepository(MapMonster).find({ order: { id: 'ASC' } }),
                 db.getRepository(Monster).find(),
+                db.getRepository(CharacterSkill).find(),
+                db.getRepository(CharacterStat).find(),
+                db.getRepository(SkillType).find(every),
+                db.getRepository(QuestType).find(every),
+                db.getRepository(StatType).find(),
                 ids(
                     db.getRepository(Character).find({
                         select: { id: true },
@@ -161,13 +199,21 @@ export class CatalogController {
                 };
             }
             this.art = art;
-            this.texts = textsOf(cs, ms, ts);
+            /** The rows of the kind `code` (by their type_id into `types`). */
+            const ofKind = <T extends { typeId: number }>(rows: T[], types: CatalogRow[], code: string) =>
+                rows.filter(r => types.find(t => t.id === r.typeId)?.code === code);
+            this.texts = textsOf(cs, ms, ts, {
+                skills: own,
+                skillCode: new Map(ofKind(ss, skillTypes, 'character').map(s => [s.id, s.code])),
+                stats,
+                statCode: new Map(statTypes.map(t => [t.id, t.code])),
+            });
             // The server flies the database's stats too (online matches), and names things as it does.
             useCatalogTexts(this.texts);
             await this.readGuildCatalog(
                 db,
-                ss.filter(s => s.isEnabled && !s.deletedAt),
-                qs.filter(q => q.isEnabled && !q.deletedAt),
+                ofKind(ss, skillTypes, 'guild').filter(s => s.isEnabled && !s.deletedAt),
+                ofKind(qs, questTypes, 'guild').filter(q => q.isEnabled && !q.deletedAt),
             );
         } catch (e) {
             console.error('Reading the catalog failed:', e);

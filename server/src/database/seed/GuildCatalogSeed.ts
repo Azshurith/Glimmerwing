@@ -1,10 +1,18 @@
 // The guild catalogs' rows come from the game's own data, like the fairies', maps' and modes': the members' roles
-// (types_roles), the guild skills and what opens each (skills, skills_requirements) and the weekly quests (quests).
+// (types_roles), the guild skills and what opens each (skills of the 'guild' kind, skills_requirements) and the
+// weekly quests (quests of the 'guild' kind).
 // A row the game has and the database hasn't is added; rows already there are left alone, so one changed or
 // switched off in the database stays as it is.
 import { In } from 'typeorm';
 import type { EntityManager } from 'typeorm';
-import { QuestRow, RoleType, SkillRequirementRow, SkillRow } from '@server/database/entities/Catalog';
+import {
+    QuestRow,
+    QuestType,
+    RoleType,
+    SkillRequirementRow,
+    SkillRow,
+    SkillType,
+} from '@server/database/entities/Catalog';
 import { GUILD_SKILLS } from '@/data/guild-skills';
 import { GUILD_QUESTS } from '@/data/guilds';
 
@@ -24,10 +32,15 @@ export async function seedGuildCatalog(db: EntityManager): Promise<void> {
         .values(ROLES.map(([code, name, sortOrder]) => ({ code, name, sortOrder })))
         .orIgnore()
         .execute();
+    // The guild kind of skill and of quest (types_skills, types_quests; the migration made them).
+    const skillType = await db.findOne(SkillType, { where: { code: 'guild' }, withDeleted: true });
+    const questType = await db.findOne(QuestType, { where: { code: 'guild' }, withDeleted: true });
+    if (!skillType || !questType) return;
     await add()
         .into(SkillRow)
         .values(
             GUILD_SKILLS.map(s => ({
+                typeId: skillType.id,
                 code: s.code,
                 name: s.name,
                 description: s.description,
@@ -59,7 +72,14 @@ export async function seedGuildCatalog(db: EntityManager): Promise<void> {
     await add()
         .into(QuestRow)
         .values(
-            GUILD_QUESTS.map((q, i) => ({ code: q.code, name: q.name, target: q.target, xp: q.xp, sortOrder: i + 1 })),
+            GUILD_QUESTS.map((q, i) => ({
+                typeId: questType.id,
+                code: q.code,
+                name: q.name,
+                target: q.target,
+                xp: q.xp,
+                sortOrder: i + 1,
+            })),
         )
         .orIgnore()
         .execute();
