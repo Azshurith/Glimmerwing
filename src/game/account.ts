@@ -93,9 +93,14 @@ export class Account {
     leaders: LeaderEntry[] = [];
     /** Where the player's best Endless run ranks among everyone's, as last heard. */
     rank: EndlessRank | null = null;
-    /** The trophy ranking as last fetched (null until it has been), and whether the last try failed. */
+    /**
+     * The trophy rankings as last fetched, everyone's and the player's friends' (null until they have been), the
+     * guild ranking, and whether the last try at each failed.
+     */
     ranking: RankingResponse | null = null;
-    rankingFailed = false;
+    friendsRanking: RankingResponse | null = null;
+    guildRanking: GuildListResponse | null = null;
+    rankingFailed: Record<'global' | 'friends' | 'guild', boolean> = { global: false, friends: false, guild: false };
     /** The player's friends, requests and blocks as last fetched (null until they have been), and if that failed. */
     friends: FriendsResponse | null = null;
     friendsFailed = false;
@@ -347,24 +352,35 @@ export class Account {
         }
     }
 
-    /** Fetch the trophy ranking: its top 100 and where the player stands. */
-    async refreshRanking(): Promise<void> {
+    /**
+     * Fetch a ranking: everyone's ('global') or the player's friends' ('friends'), its top 100 and where the player
+     * stands; or the guilds' ('guild'), the top 100 guilds.
+     */
+    async refreshRanking(board: 'global' | 'friends' | 'guild' = 'global'): Promise<void> {
         if (!this.base) {
-            this.rankingFailed = true;
+            this.rankingFailed[board] = true;
             return;
         }
         try {
-            if (!this.stored) throw new Error('No player yet');
-            this.ranking = await apiCall<RankingResponse>(
-                this.base,
-                'GET',
-                '/me/ranking?limit=100',
-                undefined,
-                this.stored.token,
-            );
-            this.rankingFailed = false;
+            if (board === 'guild')
+                this.guildRanking = await apiCall<GuildListResponse>(this.base, 'GET', '/guilds/top?limit=100');
+            else {
+                if (!this.stored) throw new Error('No player yet');
+                const r = await apiCall<RankingResponse>(
+                    this.base,
+                    'GET',
+                    `/me/ranking?limit=100&board=${board}`,
+                    undefined,
+                    this.stored.token,
+                );
+                if (board === 'friends') this.friendsRanking = r;
+                else this.ranking = r;
+            }
+            this.rankingFailed[board] = false;
         } catch {
-            this.rankingFailed = !this.ranking;
+            const had =
+                board === 'guild' ? this.guildRanking : board === 'friends' ? this.friendsRanking : this.ranking;
+            this.rankingFailed[board] = !had;
         }
     }
 

@@ -160,6 +160,12 @@ export class GuildsStore {
         };
     }
 
+    /** The guild ranking: the first `limit` guilds by place (their members' trophies), and how many there are. */
+    async top(limit: number): Promise<GuildListResponse> {
+        const list = await this.all();
+        return { guilds: list.slice(0, limit).map(g => GuildsStore.summary(g)), total: list.length, page: 1, pages: 1 };
+    }
+
     /** A guild's members: leader first, then officers, then by the XP they've brought. */
     private async roster(gid: number): Promise<GuildMember[]> {
         const rows = await this.rows<PersonSql & { role: GuildRole; contributed: number | string }>(

@@ -11,7 +11,6 @@ import {
     friendRows,
     inTile,
     LOBBY_NAV,
-    LOBBY_QUICK,
     lobbyLayout,
     roadAt,
     roadGeometry,
@@ -58,6 +57,8 @@ import type {
     GuildPage,
     LobbyFriend,
     RankingTab,
+    RankingResponse,
+    GuildSummary,
     RankingView,
     RankRow,
     Progress,
@@ -89,6 +90,7 @@ import {
 } from './replay';
 import { HISTORY_ROWS, profileBoxes } from '@/render/screens/profile-screen';
 import { RANKING_TABS, rankingBoxes } from '@/render/screens/ranking-screen';
+import { FRIENDS_PAGES } from '@/render/screens/friends-screen';
 import { FriendsBoard } from './friends-board';
 import { GuildBoard } from './guild-board';
 import { GRAPHS, MATCH_TABS, matchBoxes } from '@/render/screens/match-screen';
@@ -126,6 +128,7 @@ const MENU_PHASES: Phase[] = [
     'maps',
     'profile',
     'ranking',
+    'friends',
     'guild',
     'settings',
     'matchinfo',
@@ -330,8 +333,6 @@ export class Game {
     private mapPreview = new MapPreview();
     /** On a phone, whether the demo's pop-up is open. */
     private demoOpen = false;
-    /** Set by the page: open the How to play page. */
-    onWantGuide?: () => void;
     private readyAt = -1;
     /** Draw every fireball's path across the screen (`?debug=paths`). */
     debugPaths = false;
@@ -367,7 +368,7 @@ export class Game {
     private endlessRank: EndlessRank | null = null;
     /** The player's account on the game server: progress and settings are copied there, results reported. */
     readonly account = new Account();
-    /** The Friends board of the Ranking screen. */
+    /** The Friends screen's board. */
     private friendsBoard = new FriendsBoard(
         this.account,
         s => this.ui(s),
@@ -667,6 +668,7 @@ export class Game {
     get screenTab(): number {
         if (this.phase === 'profile') return this.profileTab === 'history' ? 1 : 0;
         if (this.phase === 'ranking') return RANKING_TABS.indexOf(this.rankingTab);
+        if (this.phase === 'friends') return FRIENDS_PAGES.indexOf(this.friendsBoard.page);
         if (this.phase === 'guild') return GUILD_TAB_PAGES.indexOf(this.guildBoard.page);
         if (this.phase === 'matchinfo')
             return MATCH_TABS.indexOf(this.matchTab) * 10 + (this.matchTab === 'graphs' ? this.matchGraph : 0);
@@ -1048,21 +1050,54 @@ export class Game {
         this.ui('tick');
     }
 
-    /** Open the Ranking screen on a board (the global one unless said; the Friends board on `page`), and fetch it. */
-    openRanking(tab: RankingTab = 'global', page?: FriendsPage): void {
+    /** Open the Ranking screen on a board (the global one unless said), and fetch it. */
+    openRanking(tab: RankingTab = 'global'): void {
         this.phase = 'ranking';
+        this.showBoard(tab);
+    }
+
+    /** Show a board of the Ranking screen from its top, fetching it again. */
+    private showBoard(tab: RankingTab): void {
         this.rankingTab = tab;
-        if (tab === 'friends') this.friendsBoard.open(page);
         this.rankingStart = 0;
         this.rankingBar = false;
         this.rankingSwipe = null;
-        void this.account.refreshRanking();
+        if (tab !== 'season') void this.account.refreshRanking(tab);
     }
 
-    /** The lines of the board showing: everyone's from the server for the global board, none on the others yet. */
+    /** Open the Friends screen (on a page, the list unless said). */
+    openFriends(page?: FriendsPage): void {
+        this.phase = 'friends';
+        this.friendsBoard.open(page);
+    }
+
+    /** A guild as a line of the guild board. */
+    private guildRow(g: GuildSummary): RankRow {
+        return {
+            rank: g.rank,
+            name: g.name,
+            avatar: g.leader.avatar,
+            trophies: g.trophies,
+            me: g.id === this.account.guild?.guild?.id,
+            banner: g.banner,
+            tag: g.tag,
+            members: g.members,
+        };
+    }
+
+    /** The trophy ranking for a players' board: everyone's, or the player's and their friends'. */
+    private playerRanking(): RankingResponse | null {
+        return this.rankingTab === 'friends' ? this.account.friendsRanking : this.account.ranking;
+    }
+
+    /**
+     * The lines of the board showing: everyone's, or the player's and their friends', from the server; the guilds on
+     * the guild board; none on the season's yet.
+     */
     private rankingRows(): RankRow[] {
-        const r = this.account.ranking;
-        if (this.rankingTab !== 'global' || !r) return [];
+        if (this.rankingTab === 'guild') return (this.account.guildRanking?.guilds ?? []).map(g => this.guildRow(g));
+        const r = this.rankingTab === 'season' ? null : this.playerRanking();
+        if (!r) return [];
         return r.top.map(e => ({
             rank: e.rank,
             name: e.name,
@@ -1075,9 +1110,12 @@ export class Game {
     /** What the Ranking screen shows. */
     private rankingView(touch: boolean): RankingView {
         const rows = this.rankingRows();
-        const r = this.account.ranking;
+        const tab = this.rankingTab,
+            guilds = tab === 'guild';
+        const r = guilds || tab === 'season' ? null : this.playerRanking();
         const mine = r?.me;
-        const me: RankRow = mine
+        // The line pinned at the foot: the player's place, or on the guild board their guild's.
+        let me: RankRow = mine
             ? { rank: mine.rank, name: mine.name, avatar: mine.avatar, trophies: mine.trophies, me: true }
             : {
                   rank: 0,
@@ -1086,25 +1124,32 @@ export class Game {
                   trophies: this.progress.trophies,
                   me: true,
               };
+        const myGuild = this.account.guild?.guild;
+        if (guilds)
+            me = myGuild
+                ? { ...this.guildRow(myGuild), me: true }
+                : { rank: 0, name: 'Not in a guild', avatar: me.avatar, trophies: 0, me: true, banner: undefined };
+        const loaded = guilds ? this.account.guildRanking : r;
         let message = '';
-        if (this.rankingTab === 'guild') message = 'Guilds are coming soon.\nRise through the ranks together.';
-        else if (this.rankingTab === 'season')
-            message = 'Seasons are coming soon.\nEach one will crown its own champions.';
-        else if (!r)
-            message = this.account.rankingFailed
+        if (tab === 'season') message = 'Seasons are coming soon.\nEach one will crown its own champions.';
+        else if (!loaded)
+            message = this.account.rankingFailed[tab]
                 ? 'The ranking lives on the game server.\nConnect to see where you stand.'
                 : 'Loading the ranking…';
-        else if (!rows.length) message = 'No one is ranked yet.\nWin a match to take the first place.';
+        else if (!rows.length)
+            message = guilds
+                ? 'No guilds yet.\nFound the first one from the Guild screen.'
+                : 'No one is ranked yet.\nWin a match to take the first place.';
         return {
             touch,
-            tab: this.rankingTab,
+            tab,
             podium: rows.slice(0, 3),
             list: rows.slice(3),
             start: this.rankingStart,
             me,
-            players: this.rankingTab === 'global' ? (r?.players ?? 0) : 0,
+            players: guilds ? (this.account.guildRanking?.total ?? 0) : (r?.players ?? 0),
             message,
-            friends: this.rankingTab === 'friends' ? this.friendsBoard.view(this.textInput !== null) : null,
+            unit: guilds ? 'guild' : 'player',
         };
     }
 
@@ -1122,7 +1167,7 @@ export class Game {
         max: number;
         focus: boolean;
     } | null {
-        if (this.phase === 'ranking' && this.rankingTab === 'friends') {
+        if (this.phase === 'friends') {
             const f = this.friendsBoard.field(this.r.layout, this.r.viewH, this.r.viewX);
             return f && { ...f, key: `friends:${this.friendsBoard.page}`, lines: false, max: 40, focus: false };
         }
@@ -1191,11 +1236,6 @@ export class Game {
      * or a swipe on the list scroll it. Esc goes back to the lobby.
      */
     private stepRanking(pr: Set<string>): void {
-        if (
-            this.rankingTab === 'friends' &&
-            this.friendsBoard.step(pr, this.input, this.r.layout, this.r.viewH, this.r.viewX)
-        )
-            return;
         if (pr.has('Escape')) {
             this.backToMenu();
             return;
@@ -1205,19 +1245,11 @@ export class Game {
         let tab = RANKING_TABS.indexOf(this.rankingTab);
         const n = RANKING_TABS.length;
         if (['ArrowLeft', 'KeyA', 'KeyQ'].some(k => pr.has(k))) tab = (tab + n - 1) % n;
-        if (['ArrowRight', 'KeyD', 'KeyE'].some(k => pr.has(k)) || (pr.has('Tab') && this.rankingTab !== 'friends'))
-            tab = (tab + 1) % n;
+        if (['ArrowRight', 'KeyD', 'KeyE', 'Tab'].some(k => pr.has(k))) tab = (tab + 1) % n;
         const onTab = tap ? boxes.tabs.findIndex(b => inBox(tap, b)) : -1;
         if (onTab >= 0) tab = onTab;
-        if (RANKING_TABS[tab] === 'guild') {
-            this.openGuild();
-            this.ui('tick');
-            return;
-        }
         if (RANKING_TABS[tab] !== this.rankingTab) {
-            this.rankingTab = RANKING_TABS[tab];
-            if (this.rankingTab === 'friends') this.friendsBoard.open();
-            this.rankingStart = 0;
+            this.showBoard(RANKING_TABS[tab]);
             this.ui('tick');
             return;
         }
@@ -1838,13 +1870,13 @@ export class Game {
 
     /** Back to the lobby, with the screen you came from lit on its bar (or the mode picker, from a match). */
     private backToMenu(): void {
-        if (this.phase === 'ranking' || this.phase === 'guild') {
-            // Ranking and Guild open from the quick buttons, so the lobby's cursor stays where it was.
+        if (this.phase === 'ranking' || this.phase === 'friends' || this.phase === 'profile') {
+            // These open from the quick buttons and the player's plate, so the lobby's cursor stays where it was.
             this.phase = 'modes';
             this.ui('tick');
             return;
         }
-        const from = { roster: 0, maps: 1, profile: 2, settings: 3 }[this.phase as string];
+        const from = { roster: 0, maps: 1, guild: 2, settings: 3 }[this.phase as string];
         this.phase = 'modes';
         if (from !== undefined) {
             this.lobbyNav = from;
@@ -1987,7 +2019,7 @@ export class Game {
             const onLine = friendRows(lay.friends, this.lobbyFriends().length).some(b => inBox(tap, b));
             if (button >= 0 || onLine) {
                 this.friendsOpen = false;
-                this.openRanking('friends', button >= 0 ? (['list', 'add', 'requests'] as const)[button] : 'list');
+                this.openFriends(button >= 0 ? (['list', 'add', 'requests'] as const)[button] : 'list');
                 this.ui('ok');
                 return;
             }
@@ -2049,15 +2081,24 @@ export class Game {
             if (this.lobbyFocus === 'nav') screen = this.lobbyNav;
             else if (this.lobbyFocus === 'mode') play = true;
         }
-        const quick = tap ? lay.quick.findIndex(b => inBox(tap, b)) : -1;
-        if (quick >= 0) {
+        // The player's own plate (or P) opens their Profile; the round button beside it (or L) the Ranking, and F
+        // the friend list.
+        if ((tap && inBox(tap, lay.plate)) || pr.has('KeyP')) {
             this.ui('ok');
             this.setChatOpen(false);
-            const id = LOBBY_QUICK[quick].id;
-            if (id === 'guide') this.onWantGuide?.();
-            else if (id === 'ranking') this.openRanking();
-            else if (id === 'guild') this.openGuild();
-            else this.openProfile('history');
+            this.openProfile('record');
+            return;
+        }
+        if ((tap && lay.quick.some(b => inBox(tap, b))) || pr.has('KeyL')) {
+            this.ui('ok');
+            this.setChatOpen(false);
+            this.openRanking();
+            return;
+        }
+        if (pr.has('KeyF')) {
+            this.ui('ok');
+            this.setChatOpen(false);
+            this.openFriends();
             return;
         }
         if (screen >= 0) {
@@ -2072,8 +2113,8 @@ export class Game {
                 case 'maps':
                     this.phase = 'maps';
                     break;
-                case 'profile':
-                    this.openProfile();
+                case 'guild':
+                    this.openGuild();
                     break;
                 case 'settings':
                     this.phase = 'settings';
@@ -2604,6 +2645,11 @@ export class Game {
             this.stepRanking(pr);
             return;
         }
+        if (this.phase === 'friends') {
+            if (!this.friendsBoard.step(pr, this.input, this.r.layout, this.r.viewH, this.r.viewX) && pr.has('Escape'))
+                this.backToMenu();
+            return;
+        }
         if (this.phase === 'guild') {
             if (this.guildBoard.step(pr, this.input, this.r.layout, this.r.viewH, this.r.viewX)) this.backToMenu();
             return;
@@ -3103,6 +3149,9 @@ export class Game {
             }
             case 'ranking':
                 r.ranking(this.rankingView(touch), this.time);
+                break;
+            case 'friends':
+                r.friends(this.friendsBoard.view(this.textInput !== null), touch, this.time);
                 break;
             case 'guild': {
                 const live = this.textInput?.key.replace(/^guild:/, '') ?? null;

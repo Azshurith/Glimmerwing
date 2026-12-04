@@ -208,6 +208,39 @@ export function drawEmblem(
             ctx.fill();
             break;
         }
+        case 'guild': {
+            // A banner on its pole, its tail stirring.
+            const sway = Math.sin(t * 2.2) * 1.5;
+            ctx.beginPath();
+            ctx.moveTo(-17, -16);
+            ctx.lineTo(17, -16);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(-17, -16, 2.5, 0, Math.PI * 2);
+            ctx.arc(17, -16, 2.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.beginPath();
+            ctx.moveTo(-12, -16);
+            ctx.lineTo(12, -16);
+            ctx.lineTo(12 + sway * 0.3, 8);
+            ctx.lineTo(sway, 17);
+            ctx.lineTo(-12 + sway * 0.3, 8);
+            ctx.closePath();
+            ctx.globalAlpha = 0.25;
+            ctx.fill();
+            ctx.globalAlpha = 1;
+            ctx.stroke();
+            // A star on it.
+            ctx.beginPath();
+            for (let i = 0; i < 10; i++) {
+                const a = -Math.PI / 2 + (i * Math.PI) / 5,
+                    r = i % 2 ? 3 : 7;
+                ctx.lineTo(Math.cos(a) * r + sway * 0.3, -3 + Math.sin(a) * r);
+            }
+            ctx.closePath();
+            ctx.fill();
+            break;
+        }
         case 'online': {
             // A globe, slowly turning.
             ctx.beginPath();

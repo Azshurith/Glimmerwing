@@ -18,6 +18,7 @@ export type Phase =
     | 'roster'
     | 'profile'
     | 'ranking'
+    | 'friends'
     | 'guild'
     | 'maps'
     | 'settings'

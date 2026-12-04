@@ -179,7 +179,6 @@ const settings = initSettingsPanel({
     back: () => game.closeSettings(),
     fullscreen: { supported: fsSupported, isOn: () => !!fsElement(), enter: () => void enterFull(), exit: exitFull },
 });
-game.onWantGuide = () => (location.href = 'guide.html');
 // ---- chat ----------------------------------------------------------------------
 // The lobby's chat panel (src/page/chat-panel.ts): World chat, polled while the lobby shows.
 const chat = initChatPanel({ game, account: game.account, canvas });
@@ -316,6 +315,7 @@ function syncPage(): void {
                 'maps',
                 'profile',
                 'ranking',
+                'friends',
                 'guild',
                 'settings',
                 'matchinfo',
@@ -355,7 +355,9 @@ function pickMusic(): void {
     }
     mapsBrowsed = '';
     // The menus have their own loop; everything from the countdown on plays the round's.
-    const menus = ['modes', 'roster', 'profile', 'ranking', 'guild', 'settings', 'matchinfo'].includes(phase);
+    const menus = ['modes', 'roster', 'profile', 'ranking', 'friends', 'guild', 'settings', 'matchinfo'].includes(
+        phase,
+    );
     const picking = phase === 'select' || phase === 'mapselect';
     sound.playMusic(phase === 'title' ? null : picking ? 'select' : menus ? 'menu' : roundMusic(game.roundMap));
 }

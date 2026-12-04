@@ -393,11 +393,17 @@ export class Store {
 
     /**
      * The trophy ranking: the `limit` players with the most trophies (ties go to whoever joined first), where player
-     * `id` stands among everyone with a record, and how many that is.
+     * `id` stands among everyone with a record, and how many that is; or, with `friends`, the same among the player and
+     * their friends alone.
      */
-    async ranking(id: number, limit: number): Promise<RankingResponse> {
+    async ranking(id: number, limit: number, friends = false): Promise<RankingResponse> {
+        // The friends' board ranks only the player and those they're friends with.
+        const among = friends
+            ? ` AND (pp.player_id = ${Number(id)} OR pp.player_id IN (SELECT f.friend_id FROM players_friends f
+                WHERE f.player_id = ${Number(id)} AND f.status = 'accepted' AND f.deleted_at IS NULL))`
+            : '';
         const ranked = `FROM players_progress pp JOIN players p ON p.id = pp.player_id AND p.deleted_at IS NULL
-            WHERE pp.deleted_at IS NULL`;
+            WHERE pp.deleted_at IS NULL${among}`;
         const rows = await this.rows<RankRowSql>(
             `SELECT pp.player_id, p.name, p.avatar, pp.trophies ${ranked} ORDER BY pp.trophies DESC, pp.player_id
              LIMIT ?`,

@@ -1,6 +1,7 @@
 import type { EndlessRank, LeaderEntry } from './account';
 import type { MatchStats } from './replay';
 import type { Fairy } from './characters';
+import type { GuildBanner } from './guild';
 
 /** One group of a screen's key hints along its foot: the keys (each drawn as a gold-edged keycap), then what they do. */
 export type KeyHint = [string[], string];
@@ -164,13 +165,19 @@ export type ProfileTab = 'record' | 'history';
 /** Which board the Ranking screen shows: everyone, the player's friends, their guild, or this season. */
 export type RankingTab = 'global' | 'friends' | 'guild' | 'season';
 
-/** A line of the Ranking screen: a place, who holds it (name; avatar, a fairy's id), trophies, and if it's you. */
+/**
+ * A line of the Ranking screen: a place, who holds it (name; avatar, a fairy's id), trophies, and if it's you. A
+ * guild's line shows its banner in place of a face, with its tag and how many members it has.
+ */
 export interface RankRow {
     rank: number;
     name: string;
     avatar: string;
     trophies: number;
     me: boolean;
+    banner?: GuildBanner;
+    tag?: string;
+    members?: number;
 }
 
 /** What the Ranking screen draws. */
@@ -187,8 +194,8 @@ export interface RankingView {
     players: number;
     /** A line shown in the list's place while it's loading, empty, or the board doesn't exist yet. */
     message: string;
-    /** The Friends board, when it's showing. */
-    friends: FriendsView | null;
+    /** What the list's names are: players, or guilds on the guild board. */
+    unit: 'player' | 'guild';
 }
 
 /** Which page of the Friends board is showing: the list, adding someone, requests to answer, or who's blocked. */
@@ -312,6 +319,7 @@ export type TitleAction =
     | 'play'
     | 'characters'
     | 'profile'
+    | 'guild'
     | 'maps'
     | 'story'
     | 'endless'
