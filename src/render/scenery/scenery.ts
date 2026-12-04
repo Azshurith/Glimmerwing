@@ -96,6 +96,8 @@ export class SkyScenery {
      */
     patient = false;
     private bandsLeft = 1;
+    /** How many things the last draw left out for want of paint this frame (0: the picture it drew is whole). */
+    missed = 0;
     private strips: HTMLImageElement[] = SCENERY_STRIPS.map(src => {
         const img = new Image();
         img.src = src;
@@ -150,6 +152,7 @@ export class SkyScenery {
         // Both meadows look into one world: the second sits `gap` to the right of the first, so what crosses
         // the middle runs on from one meadow into the other.
         this.view = { ox: side * (w + gap), ww: gap > 0 ? 2 * w + gap : w, lanes: gap > 0 ? 2 : 1, gap };
+        this.missed = 0;
         const climb = time * CLIMB;
         const smooth = ctx.imageSmoothingEnabled;
         ctx.imageSmoothingEnabled = false;
@@ -212,7 +215,7 @@ export class SkyScenery {
                 this.bandsLeft--;
                 c = { art: plain(paintGround(map, seed, k * cellH, gw, cellH, ox)), used: 0 };
                 this.art.set(key, c);
-            }
+            } else if (!c && visible) this.missed++;
             if (!c?.art) continue;
             c.used = this.frame;
             if (visible) ctx.drawImage(c.art.canvas, 0, 0, Math.min(w, gw), cellH, 0, top, Math.min(w, gw), cellH);
@@ -368,7 +371,10 @@ export class SkyScenery {
     private sprite(key: string, it: Item): Painted | null {
         let c = this.art.get(key);
         if (!c) {
-            if (this.painted >= this.budget) return null;
+            if (this.painted >= this.budget) {
+                this.missed++;
+                return null;
+            }
             this.painted++;
             c = { art: it.paint(), used: 0 };
             this.art.set(key, c);
