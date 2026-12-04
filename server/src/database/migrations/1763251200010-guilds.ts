@@ -87,11 +87,18 @@ export class Guilds1763251200010 implements MigrationInterface {
             UNIQUE KEY guilds_quests_done (guild_id, week, code),
             CONSTRAINT guilds_quests_guild FOREIGN KEY (guild_id) REFERENCES guilds (id) ON DELETE CASCADE
         ) ${TABLE}`);
-        await q.query(
-            'ALTER TABLE players_messages ADD COLUMN guild_id INT UNSIGNED NULL AFTER to_player_id, ' +
-                'ADD KEY players_messages_guild (channel_id, guild_id, id), ' +
-                'ADD CONSTRAINT players_messages_guild FOREIGN KEY (guild_id) REFERENCES guilds (id) ON DELETE CASCADE',
-        );
+        // The index and the foreign key need names of their own: MariaDB gives the foreign key its own index, named
+        // after the constraint, as the chat index doesn't start with guild_id. Skipped if an earlier try added it.
+        const [had] = (await q.query(
+            `SELECT COUNT(*) AS n FROM information_schema.columns
+             WHERE table_schema = DATABASE() AND table_name = 'players_messages' AND column_name = 'guild_id'`,
+        )) as { n: number | string }[];
+        if (!Number(had.n))
+            await q.query(
+                'ALTER TABLE players_messages ADD COLUMN guild_id INT UNSIGNED NULL AFTER to_player_id, ' +
+                    'ADD KEY players_messages_guild_chat (channel_id, guild_id, id), ' +
+                    'ADD CONSTRAINT players_messages_guild FOREIGN KEY (guild_id) REFERENCES guilds (id) ON DELETE CASCADE',
+            );
         await q.query(`INSERT IGNORE INTO types_channels (code, name) VALUES ('guild', 'Guild')`);
     }
 
@@ -104,7 +111,7 @@ export class Guilds1763251200010 implements MigrationInterface {
         await q.query(`DELETE FROM types_channels WHERE code = 'guild'`);
         await q.query(
             'ALTER TABLE players_messages DROP FOREIGN KEY players_messages_guild, ' +
-                'DROP KEY players_messages_guild, DROP COLUMN guild_id',
+                'DROP KEY players_messages_guild_chat, DROP COLUMN guild_id',
         );
         for (const t of ['guilds_quests', 'guilds_gifts', 'guilds_requests', 'guilds_members', 'guilds'])
             await q.query(`DROP TABLE IF EXISTS ${t}`);

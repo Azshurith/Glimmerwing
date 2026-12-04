@@ -309,7 +309,7 @@ export class GuildsStore {
     }
 
     /** A guild's name, made safe and checked (3 to 20 characters). */
-    private static name(v: unknown): string {
+    private static guildName(v: unknown): string {
         const s = cleanText(v, NAME.max);
         if (s.length < NAME.min) throw new HttpError(400, `A guild's name takes ${NAME.min} to ${NAME.max} letters`);
         return s;
@@ -325,7 +325,7 @@ export class GuildsStore {
     /** Make the player a new guild, as its leader. */
     async create(pid: number, input: Record<string, unknown>): Promise<{ id: number }> {
         if (await this.memberOf(pid)) throw new HttpError(409, 'Leave your guild first');
-        const name = GuildsStore.name(input.name),
+        const name = GuildsStore.guildName(input.name),
             tag = GuildsStore.tag(input.tag),
             motto = cleanText(input.motto, 60);
         const banner = cleanBanner(input.banner ?? DEFAULT_BANNER, 1);
@@ -462,7 +462,7 @@ export class GuildsStore {
         }
         if (input.name !== undefined) {
             set.push('name = ?');
-            args.push(GuildsStore.name(input.name));
+            args.push(GuildsStore.guildName(input.name));
         }
         if (input.tag !== undefined) {
             set.push('tag = ?');
