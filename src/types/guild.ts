@@ -70,6 +70,16 @@ export interface GuildQuest extends GuildQuestDef {
     done: boolean;
 }
 
+/** The guild skills, by their codes (see src/data/guild-skills.ts). */
+export type GuildSkillCode = 'expansion' | 'bloom' | 'glory' | 'hoard' | 'quests' | 'drums' | 'golden';
+
+/** Where a guild stands with one skill: its level and the EXP it has toward the next. */
+export interface GuildSkillState {
+    code: GuildSkillCode;
+    level: number;
+    exp: number;
+}
+
 /** The player's own guild, in full. */
 export interface MyGuild extends GuildSummary {
     notice: string;
@@ -83,6 +93,15 @@ export interface MyGuild extends GuildSummary {
     /** Whether the player has claimed today's gift, and what it's worth. */
     giftClaimed: boolean;
     gift: number;
+    /**
+     * The guild's skills (those it has started), the one its leader or officers have made its focus (the one
+     * members cooperate on), the player's crests, and how many of today's cooperations they've used of how many.
+     */
+    skills: GuildSkillState[];
+    focus: GuildSkillCode | null;
+    crests: number;
+    coopUsed: number;
+    coopMax: number;
 }
 
 /** GET /api/me/guild: the player's guild (or null), and the guilds they've asked to join. */
@@ -109,6 +128,7 @@ export interface GuildDetail extends GuildSummary {
 export type GuildPage =
     | 'home'
     | 'members'
+    | 'skills'
     | 'ranking'
     | 'quests'
     | 'benefits'
@@ -156,4 +176,7 @@ export interface GuildView {
     message: string;
     /** Actions waiting for a second press to be sure (leave, disband…). */
     confirm: string | null;
+    /** The guild skill whose window is open over the skills page (null when none), and whether Cooperate is held. */
+    skill: GuildSkillCode | null;
+    holding: boolean;
 }

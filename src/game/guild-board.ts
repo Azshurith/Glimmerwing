@@ -14,11 +14,20 @@ import {
     frameLevel,
 } from '@/data/guilds';
 import { guildField, guildHits, guildLines } from '@/render/screens/guild-screen';
-import type { GuildBanner, GuildDetail, GuildListResponse, GuildPage, GuildView, Layout } from '@/types';
+import type {
+    GuildBanner,
+    GuildDetail,
+    GuildListResponse,
+    GuildPage,
+    GuildSkillCode,
+    GuildView,
+    Layout,
+} from '@/types';
+import { COOP_EXP, guildSkill } from '@/data/guild-skills';
 
 /** The pages down the left for a member, a guildless player, and the banner builder's parts. */
-const MEMBER_PAGES: GuildPage[] = ['home', 'members', 'ranking', 'quests', 'benefits', 'settings'];
-const MEMBER_NAV = ['HOME', 'MEMBERS', 'RANKING', 'QUESTS', 'BENEFITS', 'SETTINGS'];
+const MEMBER_PAGES: GuildPage[] = ['home', 'members', 'skills', 'ranking', 'quests', 'benefits', 'settings'];
+const MEMBER_NAV = ['HOME', 'MEMBERS', 'SKILLS', 'RANKING', 'QUESTS', 'BENEFITS', 'SETTINGS'];
 const LONE_PAGES: GuildPage[] = ['home', 'list', 'create', 'asked'];
 const LONE_NAV = ['GUILD HOME', 'GUILD LIST', 'CREATE GUILD', 'JOIN REQUESTS'];
 const BUILDER_NAV = ['BANNER', 'EMBLEM', 'FRAME', 'PATTERN', 'COLOR'];
@@ -47,6 +56,10 @@ const SORTS: [string, string][] = [
 /** How often the player's guild is fetched again while the screen shows (ms), and how long news stays. */
 const POLL = 20_000;
 const NOTE_TIME = 4000;
+
+/** Holding Cooperate: how long before it starts cooperating again by itself, and how often after that (ms). */
+const HOLD_START = 450;
+const HOLD_EVERY = 280;
 
 /** The guild screen. */
 export class GuildBoard {
@@ -80,6 +93,10 @@ export class GuildBoard {
     private polledAt = 0;
     private busy = false;
     private wheel = 0;
+    /** The skill whose window is open, and when Cooperate was pressed and held (and last cooperated by holding). */
+    private skill: GuildSkillCode | null = null;
+    private heldAt = 0;
+    private heldLast = 0;
 
     /** Work through `account`; `ui` plays a menu sound; `chat` opens the chat panel on the Guild tab. */
     constructor(
@@ -109,6 +126,7 @@ export class GuildBoard {
         this.menu = null;
         this.editingNotice = false;
         this.confirm = null;
+        this.skill = null;
         if (page === 'ranking' || page === 'list') void this.fetchList();
         if (page === 'create') this.active = 'name';
         if (page === 'settings') this.fields.motto = this.mine?.motto ?? '';
@@ -240,6 +258,8 @@ export class GuildBoard {
             noteGood: this.noteGood,
             message,
             confirm: this.confirm,
+            skill: this.skill,
+            holding: this.heldAt > 0 && performance.now() - this.heldAt > HOLD_START,
         };
     }
 
@@ -330,7 +350,10 @@ export class GuildBoard {
         const hits = guildHits(layout, h, bleed, v);
         // Esc: close the menu or the notice, leave the builder or a guild looked at, or leave the screen.
         if (pr.has('Escape')) {
-            if (this.menu) this.menu = null;
+            if (this.skill) {
+                this.focus = `skill:${this.skill}`;
+                this.skill = null;
+            } else if (this.menu) this.menu = null;
             else if (this.editingNotice) this.editingNotice = false;
             else if (this.page === 'banner' || this.page === 'view') this.page = this.from;
             else return true;
@@ -397,6 +420,24 @@ export class GuildBoard {
                 else if (this.focus) void this.press(this.focus);
             }
         }
+        // Holding Cooperate (a finger or the mouse kept on it) cooperates again and again.
+        const held = input.pointer,
+            coopBox = hits.find(x => x.id === 'skill:coop')?.box;
+        const onCoop =
+            !!held &&
+            !!coopBox &&
+            held.x >= coopBox.x &&
+            held.x <= coopBox.x + coopBox.w &&
+            held.y >= coopBox.y &&
+            held.y <= coopBox.y + coopBox.h;
+        if (!onCoop) this.heldAt = 0;
+        else if (!this.heldAt) {
+            this.heldAt = now;
+            this.heldLast = now;
+        } else if (now - this.heldAt > HOLD_START && now - this.heldLast > HOLD_EVERY && !this.busy) {
+            this.heldLast = now;
+            void this.cooperate();
+        }
         // A tap presses whatever it lands on (the menu first; a tap off the menu closes it).
         const tap = input.tap;
         if (tap) {
@@ -416,6 +457,29 @@ export class GuildBoard {
             this.wheel -= d * 60;
         }
         return false;
+    }
+
+    /** Cooperate once on the guild's focus skill: crests into its EXP, saying what came of it. */
+    private async cooperate(): Promise<void> {
+        if (this.busy) return;
+        this.busy = true;
+        try {
+            const before = this.mine?.skills.find(s => s.code === this.mine?.focus)?.level ?? 0;
+            const r = await this.account.guildCall<{ done: number; code: GuildSkillCode; level: number }>(
+                'POST',
+                '/cooperate',
+                { times: 1 },
+            );
+            const name = guildSkill(r.code)?.name ?? 'The skill';
+            if (r.level > before) this.say(`${name} reached Lv. ${r.level}!`, true);
+            else this.say(`+${r.done * COOP_EXP} EXP to ${name}`, true);
+            this.ui('ok');
+        } catch (e) {
+            this.say((e as Error).message, false);
+            this.heldAt = 0;
+        } finally {
+            this.busy = false;
+        }
     }
 
     /** How many lines the page's list has (members or requests). */
@@ -468,6 +532,26 @@ export class GuildBoard {
                 this.ui('tick');
                 return;
             }
+            case 'skill':
+                if (a === 'close' || a === 'back') {
+                    if (this.skill) this.focus = `skill:${this.skill}`;
+                    this.skill = null;
+                } else if (a === 'coop') {
+                    // A press cooperates once now (holding it goes on, see step).
+                    if (!this.heldAt || performance.now() - this.heldAt < HOLD_START) await this.cooperate();
+                    return;
+                } else if (a === 'focus') {
+                    const code = this.skill;
+                    if (code)
+                        await this.call('PUT', '/focus', { skill: code }, `${guildSkill(code)?.name} is the focus now`);
+                    return;
+                } else if (a === 'window') return;
+                else if (guildSkill(a)) {
+                    this.skill = a as GuildSkillCode;
+                    this.focus = 'skill:coop';
+                }
+                this.ui('tick');
+                return;
             case 'sub':
                 this.sub = a === 'requests' ? 'requests' : 'members';
                 this.start = 0;
@@ -562,7 +646,7 @@ export class GuildBoard {
                 else if (a === 'gift') {
                     if (g?.giftClaimed) this.say("You've claimed today's gift; come back tomorrow", false);
                     else await this.call('POST', '/gift', undefined, `+${g?.gift ?? 0} stardust from your guild!`);
-                } else if (a === 'buffs') this.go('benefits');
+                } else if (a === 'buffs') this.go('skills');
                 return;
             case 'notice':
                 if (a === 'save') {

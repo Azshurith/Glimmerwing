@@ -31,6 +31,10 @@ export class GuildRow extends Timestamped {
 
     @Column({ type: 'bigint', unsigned: true, default: 0, transformer: asNumber })
     xp!: number;
+
+    /** The skill the leader or an officer has made the guild's focus (the one members cooperate on). */
+    @Column({ name: 'focus_skill', type: 'varchar', length: 24, nullable: true, default: 'expansion' })
+    focusSkill!: string | null;
 }
 
 /** A player in a guild (one row per player, reused when they join another): their role and the XP they've brought. */
@@ -82,6 +86,44 @@ export class GuildGiftRow extends Timestamped {
 
     @Column({ type: 'int', unsigned: true })
     stardust!: number;
+}
+
+/** Where a guild stands with a skill: its level and the EXP toward the next. */
+@Entity('guilds_skills')
+export class GuildSkillRow extends Timestamped {
+    @PrimaryGeneratedColumn({ type: 'int', unsigned: true })
+    id!: number;
+
+    @Column({ name: 'guild_id', type: 'int', unsigned: true })
+    guildId!: number;
+
+    @Column({ type: 'varchar', length: 24 })
+    code!: string;
+
+    @Column({ type: 'int', unsigned: true, default: 0 })
+    level!: number;
+
+    @Column({ type: 'int', unsigned: true, default: 0 })
+    exp!: number;
+}
+
+/** How many times a member cooperated on their guild's skills on a day. */
+@Entity('guilds_cooperations')
+export class GuildCooperationRow extends Timestamped {
+    @PrimaryGeneratedColumn({ type: 'int', unsigned: true })
+    id!: number;
+
+    @Column({ name: 'guild_id', type: 'int', unsigned: true })
+    guildId!: number;
+
+    @Column({ name: 'player_id', type: 'int', unsigned: true })
+    playerId!: number;
+
+    @Column({ type: 'date' })
+    day!: string;
+
+    @Column({ type: 'int', unsigned: true, default: 0 })
+    count!: number;
 }
 
 /** A weekly quest a guild has finished (its XP given once). */

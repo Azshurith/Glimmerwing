@@ -27,6 +27,10 @@ export class Player extends Timestamped {
     @Column({ type: 'int', unsigned: true, default: 0 })
     stardust!: number;
 
+    /** Their guild crests: earned by counted games while in a guild, spent cooperating on its skills. */
+    @Column({ type: 'int', unsigned: true, default: 0 })
+    crests!: number;
+
     @Column({ name: 'seen_at', type: 'datetime' })
     seenAt!: Date;
 }

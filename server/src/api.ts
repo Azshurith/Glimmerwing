@@ -39,6 +39,8 @@
 //   POST /api/me/guild/requests/<player>/accept|decline    -> {ok}
 //   POST /api/me/guild/members/<player>/promote|demote|kick|transfer -> {ok}
 //   POST /api/me/guild/leave|disband|gift                  -> {ok} ({stardust} for the gift)
+//   PUT  /api/me/guild/focus       {skill}                 -> {ok}  (leader, officers: the skill to cooperate on)
+//   POST /api/me/guild/cooperate   {times}                 -> {done, code, level}  (crests into the focus skill)
 //   GET  /api/me/guild/chat?after=&limit=                  -> [message]
 //   POST /api/me/guild/chat        {body}                  -> message
 //   GET  /api/me/direct/<id>?after=&limit=                 -> [message] (private messages with a friend)
@@ -503,6 +505,13 @@ export function apiRouter({ store, friends, guilds, verifier, catalog, turns }: 
     });
     api.post('/me/guild/gift', async (_req, res) => {
         res.json(await halls().claimGift(me(res).id));
+    });
+    api.put('/me/guild/focus', small, async (req, res) => {
+        await halls().setFocus(me(res).id, body(req).skill);
+        res.json({ ok: true });
+    });
+    api.post('/me/guild/cooperate', small, async (req, res) => {
+        res.json(await halls().cooperate(me(res).id, body(req).times));
     });
     api.get('/me/guild/chat', async (req, res) => {
         const channel = await db().channelId('guild');

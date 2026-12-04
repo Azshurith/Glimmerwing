@@ -109,6 +109,7 @@ const LOBBY_MODES: Omit<LobbyMode, 'off' | 'ribbon'>[] = [
 const GUILD_TAB_PAGES: GuildPage[] = [
     'home',
     'members',
+    'skills',
     'ranking',
     'quests',
     'benefits',
