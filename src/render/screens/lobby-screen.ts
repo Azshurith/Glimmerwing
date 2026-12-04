@@ -44,7 +44,10 @@ export const LOBBY_NAV: { action: TitleAction; label: string; sub: string; color
  * The round button beside the player's plate: the Ranking. (The match history is on Profile, which the plate opens;
  * the friend list opens from the friends panel; the guide from Settings.)
  */
-export const LOBBY_QUICK = [{ id: 'ranking', label: 'RANKING', color: '#ffd45c' }] as const;
+export const LOBBY_QUICK = [
+    { id: 'ranking', label: 'RANKING', color: '#ffd45c' },
+    { id: 'friends', label: 'FRIENDS', color: '#7fc8ff' },
+] as const;
 
 /** Paints a map's scenery over a rectangle, in the current transform. */
 type StagePainter = (map: string, x: number, y: number, w: number, h: number) => void;
@@ -144,9 +147,11 @@ export interface LobbyLayout {
     /** World chat's ticker (a tap opens the panel), and where the panel opens: the whole height, at the left. */
     ticker: Box;
     chat: Box;
-    /** The friends panel, and on a phone the tab on the right edge that pulls it out. */
-    friends: Box;
-    friendsTab: Box | null;
+    /**
+     * The friends panel down the right in landscape; none on a phone, where the FRIENDS button beside RANKING opens
+     * the Friends screen instead.
+     */
+    friends: Box | null;
     /** The island: the centre of its top and how wide it is. */
     island: { x: number; y: number; r: number };
 }
@@ -182,9 +187,9 @@ function designLayout(layout: Layout, H: number, bleed: number): LobbyLayout {
         const iy = Math.round(H * 0.33);
         const road = { x: W / 2 - 66, y: iy + 122, w: 132, h: 17 };
         // The four screens share the bar evenly, PLAY raised above its middle (a phone is too narrow for five
-        // across).
+        // across), with room between it and the bar under it and the ticker over it.
         const bar = { x: L + 3, y: H - 54, w: R - L - 6, h: 50 };
-        const play = { x: W / 2 - 60, y: bar.y - 44, w: 120, h: 38.5 };
+        const play = { x: W / 2 - 60, y: bar.y - 52, w: 120, h: 38.5 };
         return {
             play,
             tiles: MODE_TILES.map(m => ({ x: W / 2 + m.x * 0.98, y: H / 2 + 14 + m.y * 0.98, d: m.d * 0.98 })),
@@ -197,17 +202,17 @@ function designLayout(layout: Layout, H: number, bleed: number): LobbyLayout {
                 h: bar.h,
             })),
             plate: { x: L + 4, y: 3, w: 170, h: 34 },
-            quick: LOBBY_QUICK.map((_, i) => ({ x: L + 180 + i * 32, y: 5, w: 30, h: 30 })),
+            // RANKING and FRIENDS side by side after the plate.
+            quick: LOBBY_QUICK.map((_, i) => ({ x: L + 180 + i * 38, y: 5, w: 30, h: 30 })),
             road,
             prev: { x: road.x - 26, y: road.y - 3, w: 22, h: 23 },
             next: { x: road.x + road.w + 4, y: road.y - 3, w: 22, h: 23 },
             isle: { x: W / 2 - 100, y: iy - 44, w: 200, h: 140 },
             roadOk: { x: W / 2 - 60, y: H - 54, w: 120, h: 38 },
             roadBar: { x: R - 12 - 3.5, y: 76, w: 7, h: H - 70 - 76 },
-            ticker: { x: L + 8, y: H - 162, w: R - L - 16, h: 46 },
+            ticker: { x: L + 8, y: H - 186, w: R - L - 16, h: 46 },
             chat: { x: L, y: 0, w: R - L, h: H },
-            friends: { x: R - 170, y: 44, w: 162, h: Math.min(300, H - 200) },
-            friendsTab: { x: R - 24, y: 84, w: 24, h: 96 },
+            friends: null,
             island: { x: W / 2, y: iy, r: 96 },
         };
     }
@@ -231,7 +236,8 @@ function designLayout(layout: Layout, H: number, bleed: number): LobbyLayout {
         // The halves' points are 18 long; PLAY's setting stands about 8 out from its face.
         nav: barSlots(bar, play, 20, 10),
         plate: { x: L - 2, y: 2, w: compact ? 160 : 176, h: 40 },
-        quick: LOBBY_QUICK.map((_, i) => ({ x: L + (compact ? 164 : 180) + i * 36, y: 6, w: 32, h: 32 })),
+        // RANKING only: the friends panel down the right holds the friends.
+        quick: LOBBY_QUICK.slice(0, 1).map((_, i) => ({ x: L + (compact ? 164 : 180) + i * 36, y: 6, w: 32, h: 32 })),
         road,
         prev: { x: road.x - 24, y: road.y - 3, w: 20, h: 23 },
         next: { x: road.x + road.w + 4, y: road.y - 3, w: 20, h: 23 },
@@ -241,7 +247,6 @@ function designLayout(layout: Layout, H: number, bleed: number): LobbyLayout {
         ticker: { x: L, y: 186, w: side + 10, h: 56 },
         chat: { x: -bleed, y: 0, w: Math.max(210, Math.min(280, W / 2 - 108 + bleed)), h: C.VIEW_H },
         friends: { x: R - side, y: 36, w: side, h: 206 },
-        friendsTab: null,
         island: { x: W / 2, y: 104, r: isle },
     };
 }
@@ -269,8 +274,7 @@ export function lobbyLayout(layout: Layout, h: number = C.TALL_H, bleed = 0): Lo
         roadBar: view(d.roadBar),
         ticker: view(d.ticker),
         chat: view(d.chat),
-        friends: view(d.friends),
-        friendsTab: d.friendsTab && view(d.friendsTab),
+        friends: d.friends && view(d.friends),
     };
 }
 
@@ -347,17 +351,25 @@ export class LobbyScreen {
                     ctx.strokeText(LOBBY_QUICK[i].label, b.x + b.w / 2, b.y + b.h + 7);
                     ctx.fillStyle = '#ffe9a0';
                     ctx.fillText(LOBBY_QUICK[i].label, b.x + b.w / 2, b.y + b.h + 7);
+                    // Friend requests waiting, as a red count on FRIENDS.
+                    if (LOBBY_QUICK[i].id === 'friends' && v.requests > 0) {
+                        const x = b.x + b.w - 3,
+                            y = b.y + 4;
+                        ctx.fillStyle = '#e8304a';
+                        ctx.beginPath();
+                        ctx.arc(x, y, 5, 0, Math.PI * 2);
+                        ctx.fill();
+                        ctx.font = `900 6px ${SANS}`;
+                        ctx.fillStyle = '#ffffff';
+                        ctx.fillText(v.requests > 9 ? '9+' : String(v.requests), x, y + 2.2);
+                    }
                 },
                 { box: b, i },
             ),
         );
         enter(ctx, 'panels', () => this.ticker(v, lay.ticker, t), { dx: -22 });
-        if (lay.friendsTab === null || v.friendsOpen)
-            enter(ctx, 'panels', () => this.friends(v, lay.friends, t), { dx: 22 });
-        else {
-            const tab = lay.friendsTab;
-            enter(ctx, 'buttons', () => this.friendsTab(tab, t), { box: tab, i: 3 });
-        }
+        const friends = lay.friends;
+        if (friends) enter(ctx, 'panels', () => this.friends(v, friends, t), { dx: 22 });
         enter(ctx, 'buttons', () => this.bottomBar(v, lay, t, tall), { i: 1, dy: 10 });
         enter(ctx, 'buttons', () => this.playButton(v, lay.play, t, tall), { box: lay.play, i: 2 });
         if (!v.touch && !tall && !v.chatOpen) {
@@ -792,6 +804,22 @@ export class LobbyScreen {
             ctx.strokeRect(-7, -1, 4.5, 6);
             ctx.strokeRect(-2.2, -5, 4.4, 10);
             ctx.strokeRect(2.6, 1, 4.5, 4);
+        } else if (q.id === 'friends') {
+            // Two friends, side by side.
+            ctx.globalAlpha = 0.55;
+            ctx.beginPath();
+            ctx.arc(-3.6, -3, 2.6, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.beginPath();
+            ctx.ellipse(-3.6, 4.5, 4.4, 3.4, 0, Math.PI, 0);
+            ctx.fill();
+            ctx.globalAlpha = 1;
+            ctx.beginPath();
+            ctx.arc(3.2, -2.2, 3, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.beginPath();
+            ctx.ellipse(3.2, 6, 5, 3.8, 0, Math.PI, 0);
+            ctx.fill();
         } else {
             ctx.textAlign = 'center';
             ctx.font = `11px ${ARCADE}`;
@@ -1443,7 +1471,8 @@ export class LobbyScreen {
         const ctx = this.ctx;
         const right = W + bleed - 8;
         if (tall) {
-            this.online(v, right - 2, 14);
+            // Under the quick buttons, which fill the top beside the plate.
+            this.online(v, right - 2, 56);
             return;
         }
         ctx.font = `800 8.5px ${SANS}`;
@@ -1695,22 +1724,6 @@ export class LobbyScreen {
             ctx.fillStyle = '#ffffff';
             ctx.fillText(l.body, b.x + 8 + nw, y, b.w - 16 - nw);
         });
-    }
-
-    /** On a phone, the tab on the right edge that pulls the friends panel out. */
-    private friendsTab(b: Box, t: number): void {
-        const ctx = this.ctx;
-        lobbyPanel(ctx, { x: b.x, y: b.y, w: b.w + 10, h: b.h }, 6, t, 3);
-        smallOrb(ctx, b.x + b.w / 2 + 1, b.y + 14, 7);
-        this.person(b.x + b.w / 2 + 1, b.y + 14.5, 0, '#f4ecff');
-        ctx.save();
-        ctx.translate(b.x + b.w / 2 + 2, b.y + b.h / 2 + 8);
-        ctx.rotate(-Math.PI / 2);
-        ctx.textAlign = 'center';
-        ctx.font = `7px ${ARCADE}`;
-        ctx.fillStyle = `rgba(255,247,194,${0.75 + 0.25 * Math.sin(t * 3)})`;
-        ctx.fillText('FRIENDS', 0, 2.5);
-        ctx.restore();
     }
 
     /**

@@ -108,8 +108,6 @@ export interface LobbyView {
     /** The latest World chat lines for the ticker, and whether the chat panel is open. */
     chat: { name: string; body: string }[];
     chatOpen: boolean;
-    /** Whether the friends panel is pulled out. */
-    friendsOpen: boolean;
     /** The friends the panel lists (online first), how many are online of how many, and requests waiting. */
     friends: LobbyFriend[];
     friendsOnline: number;
