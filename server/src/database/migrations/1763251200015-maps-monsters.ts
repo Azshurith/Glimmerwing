@@ -31,6 +31,17 @@ export class MapsMonsters1763251200015 implements MigrationInterface {
         return Number(row.n) > 0;
     }
 
+    /** Whether `table` has the foreign key called `name` (its index can outlive it, so that's no sign). */
+    private async hasForeignKey(q: QueryRunner, table: string, name: string): Promise<boolean> {
+        const [row] = (await q.query(
+            `SELECT COUNT(*) AS n FROM information_schema.table_constraints
+             WHERE table_schema = DATABASE() AND table_name = ? AND constraint_name = ?
+               AND constraint_type = 'FOREIGN KEY'`,
+            [table, name],
+        )) as { n: number | string }[];
+        return Number(row.n) > 0;
+    }
+
     /** Make maps_monsters, move each map's monsters into it, and keep each kind once in monsters. */
     async up(q: QueryRunner): Promise<void> {
         await q.query(`CREATE TABLE IF NOT EXISTS maps_monsters (
@@ -49,19 +60,27 @@ export class MapsMonsters1763251200015 implements MigrationInterface {
             CONSTRAINT maps_monsters_monster FOREIGN KEY (monster_id) REFERENCES monsters (id)
                 ON UPDATE CASCADE ON DELETE CASCADE
         ) ${TABLE}`);
-        if (!(await this.has(q, 'monsters', 'map_id'))) return;
-        // Each map's monster, pointing at the first row of its kind (the one that stays).
-        await q.query(`INSERT IGNORE INTO maps_monsters
-                (map_id, monster_id, name, role, sheet_row, created_at, updated_at, deleted_at)
-            SELECT m.map_id, k.id, m.name, m.role, m.sheet_row, m.created_at, m.updated_at, m.deleted_at
-            FROM monsters m JOIN (SELECT code, MIN(id) AS id FROM monsters GROUP BY code) k ON k.code = m.code`);
+        // Each step checks what's there first, so a try that stopped part of the way (MariaDB can't take back a
+        // change to a table) picks up where it left off.
+        if (
+            (await this.has(q, 'monsters', 'map_id')) &&
+            (await this.has(q, 'monsters', 'role')) &&
+            (await this.has(q, 'monsters', 'sheet_row'))
+        ) {
+            // Each map's monster, pointing at the first row of its kind (the one that stays).
+            await q.query(`INSERT IGNORE INTO maps_monsters
+                    (map_id, monster_id, name, role, sheet_row, created_at, updated_at, deleted_at)
+                SELECT m.map_id, k.id, m.name, m.role, m.sheet_row, m.created_at, m.updated_at, m.deleted_at
+                FROM monsters m JOIN (SELECT code, MIN(id) AS id FROM monsters GROUP BY code) k ON k.code = m.code`);
+        }
         await q.query(`DELETE FROM monsters WHERE id NOT IN (
             SELECT id FROM (SELECT MIN(id) AS id FROM monsters GROUP BY code) k)`);
-        if (await this.hasIndex(q, 'monsters', 'monsters_map'))
+        if (await this.hasForeignKey(q, 'monsters', 'monsters_map'))
             await q.query('ALTER TABLE monsters DROP FOREIGN KEY monsters_map');
-        if (await this.hasIndex(q, 'monsters', 'monsters_map_code'))
-            await q.query('ALTER TABLE monsters DROP INDEX monsters_map_code');
-        await q.query('ALTER TABLE monsters DROP COLUMN map_id, DROP COLUMN role, DROP COLUMN sheet_row');
+        for (const index of ['monsters_map', 'monsters_map_code'])
+            if (await this.hasIndex(q, 'monsters', index)) await q.query(`ALTER TABLE monsters DROP INDEX ${index}`);
+        for (const column of ['map_id', 'role', 'sheet_row'])
+            if (await this.has(q, 'monsters', column)) await q.query(`ALTER TABLE monsters DROP COLUMN ${column}`);
         // A kind's own name, whatever it's called on each map.
         await q.query('UPDATE monsters SET name = CONCAT(UPPER(LEFT(code, 1)), SUBSTRING(code, 2))');
         if (!(await this.hasIndex(q, 'monsters', 'monsters_code')))

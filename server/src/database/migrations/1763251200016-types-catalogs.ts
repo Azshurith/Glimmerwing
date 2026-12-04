@@ -78,11 +78,23 @@ export class TypesCatalogs1763251200016 implements MigrationInterface {
 
     /** Give `table` a `type_id` into `types_<name>` (right after its id), every row so far of the kind `code`. */
     private async typed(q: QueryRunner, table: string, name: string, code: string): Promise<void> {
-        if (await this.has(q, table, 'type_id')) return;
-        await q.query(`ALTER TABLE ${table} ADD COLUMN type_id INT UNSIGNED NULL AFTER id`);
-        await q.query(`UPDATE ${table} SET type_id = (SELECT id FROM types_${name} WHERE code = ?)`, [code]);
-        await q.query(`ALTER TABLE ${table} MODIFY type_id INT UNSIGNED NOT NULL,
-            ADD CONSTRAINT ${table}_type FOREIGN KEY (type_id) REFERENCES types_${name} (id) ON UPDATE CASCADE`);
+        // Each step checks what's there first, so a try that stopped part of the way picks up where it left off.
+        if (!(await this.has(q, table, 'type_id')))
+            await q.query(`ALTER TABLE ${table} ADD COLUMN type_id INT UNSIGNED NULL AFTER id`);
+        await q.query(
+            `UPDATE ${table} SET type_id = (SELECT id FROM types_${name} WHERE code = ?) WHERE type_id IS NULL`,
+            [code],
+        );
+        await q.query(`ALTER TABLE ${table} MODIFY type_id INT UNSIGNED NOT NULL`);
+        const [fk] = (await q.query(
+            `SELECT COUNT(*) AS n FROM information_schema.table_constraints
+             WHERE table_schema = DATABASE() AND table_name = ? AND constraint_name = ?
+               AND constraint_type = 'FOREIGN KEY'`,
+            [table, `${table}_type`],
+        )) as { n: number | string }[];
+        if (!Number(fk.n))
+            await q.query(`ALTER TABLE ${table}
+                ADD CONSTRAINT ${table}_type FOREIGN KEY (type_id) REFERENCES types_${name} (id) ON UPDATE CASCADE`);
     }
 
     /** Make the type catalogs and the new tables, and move the fairies' words and stats into them. */
