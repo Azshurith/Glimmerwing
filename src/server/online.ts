@@ -5,12 +5,12 @@
 // counts the match toward both players' progress. Bundled into the server (dist/server.cjs) and driven by
 // server/src/relay.ts.
 import * as C from '@/core/config';
-import { fairyById } from '@/data/characters';
+import { fairyById, statsOf, withStats } from '@/data/characters';
 import { mapForSeed } from '@/data/maps';
 import { RoundSim } from '@/game/match';
 import { REPLAY_FORMAT, SIM_VERSION, TapeWriter, packControls, quantize, unpackControls } from '@/game/replay';
 import { applyOutcome, fairyOpen, freshProgress } from '@/game/rewards';
-import type { Controls, MatchOutcome, Progress, ReplayData, ReplayRound } from '@/types';
+import type { Controls, FairyStats, MatchOutcome, Progress, ReplayData, ReplayRound } from '@/types';
 
 /** No buttons held. */
 const IDLE: Controls = { left: false, right: false, up: false, down: false, fire: false };
@@ -57,6 +57,8 @@ type Stage = 'select' | 'countdown' | 'playing' | 'roundOver' | 'settling';
 export class OnlineMatch {
     private stage: Stage = 'select';
     private picks: [string | null, string | null] = [null, null];
+    /** The picks' stats for the match, fixed when it began (the database's may change meanwhile). */
+    private stats: [FairyStats, FairyStats] | null = null;
     private progress: [Progress | null, Progress | null] = [null, null];
     private sim: RoundSim | null = null;
     private wins: [number, number] = [0, 0];
@@ -151,13 +153,15 @@ export class OnlineMatch {
         this.bestChain = [0, 0];
         this.fevers = [0, 0];
         this.playSteps = 0;
+        this.stats = [statsOf(fairyById(this.picks[0]!)), statsOf(fairyById(this.picks[1]!))];
         this.newRound();
     }
 
     /** Deal a round: a fresh seed (it picks the map too), told to both players, then the countdown. */
     private newRound(): void {
-        const f0 = fairyById(this.picks[0]!)!,
-            f1 = fairyById(this.picks[1]!)!;
+        const stats = this.stats ?? [statsOf(fairyById(this.picks[0]!)), statsOf(fairyById(this.picks[1]!))];
+        const f0 = withStats(fairyById(this.picks[0]!), stats[0]),
+            f1 = withStats(fairyById(this.picks[1]!), stats[1]);
         // A seed whose map is switched on (any, if every one is off).
         for (let tries = 0; ; tries++) {
             this.seed = (Math.random() * 2 ** 31) | 0;
@@ -181,6 +185,7 @@ export class OnlineMatch {
             seed: this.seed,
             map,
             fairies: [f0.id, f1.id],
+            stats,
             wins: this.wins,
         };
         for (const s of this.seats) s.send(msg);
@@ -264,6 +269,7 @@ export class OnlineMatch {
             sim: SIM_VERSION,
             mode: 'online',
             fairies: [this.picks[0]!, this.picks[1]!],
+            ...(this.stats ? { stats: this.stats } : {}),
             map: this.sim?.fields[0].mapId ?? '',
             rounds: this.rounds,
             wins: [this.wins[0], this.wins[1]],

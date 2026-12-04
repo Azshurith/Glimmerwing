@@ -407,5 +407,5 @@ export const TROPHY_LOSS = 20;
 /** Online play. */
 /** How long each round's countdown lasts before play starts (s): the announcer's call, Ready, then Fight!. */
 export const COUNTDOWN_TIME = 3;
-export const NET_VERSION = '47'; // bump when the wire format changes; only matching versions are paired
+export const NET_VERSION = '48'; // bump when the wire format changes; only matching versions are paired
 export const LOCAL_SERVER = 'ws://localhost:8787/ws';

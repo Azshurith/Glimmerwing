@@ -1,7 +1,7 @@
 // Recording and playing back matches. A round is seeded, so the meadows play out the same from the same seed and
 // the same controls; a replay keeps each round's seed and both meadows' controls for every playing step.
 import * as C from '@/core/config';
-import type { Controls, ReplayData, ReplayMode, ReplayRound } from '@/types';
+import type { Controls, FairyStats, ReplayData, ReplayMode, ReplayRound } from '@/types';
 
 declare const __GW_SIM__: string;
 
@@ -133,6 +133,8 @@ export class Recorder {
         private mode: ReplayMode,
         private fairies: [string, string],
         private map: string,
+        /** The two fairies' stats for the whole match. */
+        private stats: [FairyStats, FairyStats],
     ) {}
 
     /** A round begins with this seed at this meadow size (closing the one before, if any). */
@@ -167,6 +169,7 @@ export class Recorder {
             sim: SIM_VERSION,
             mode: this.mode,
             fairies: this.fairies,
+            stats: this.stats,
             map: r.map || this.map,
             rounds: this.rounds,
             wins: r.wins,
