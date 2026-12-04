@@ -1,6 +1,8 @@
 import type { Sound } from '@/audio/sound';
 import * as C from '@/core/config';
-import { FAIRIES, fairyById } from '@/data/characters';
+import { FAIRIES, bundledStats, fairyById, statsOf, withStats } from '@/data/characters';
+import { useCatalogTexts } from '@/data/catalog-texts';
+import { MODES } from '@/data/modes';
 import type { Input } from '@/input/input';
 import { sanitizeKeys } from '@/input/keys';
 import type { Net } from '@/net/net';
@@ -33,6 +35,7 @@ import type {
     Controls,
     EndlessRank,
     Fairy,
+    FairyStats,
     VoiceEvent,
     HudTag,
     Mode,
@@ -292,6 +295,8 @@ export class Game {
     private phase: Phase = 'title';
     private phaseT = 0;
     private picks: [Fairy, Fairy] = [FAIRIES[0], FAIRIES[1]];
+    /** The picks' stats for the match under way, fixed when it began (the database's may change meanwhile). */
+    private matchStats: [FairyStats, FairyStats] = [statsOf(FAIRIES[0]), statsOf(FAIRIES[1])];
     private pickers: [Picker, Picker] = [
         { index: 0, done: false },
         { index: 1, done: false },
@@ -739,6 +744,7 @@ export class Game {
         void this.account.catalog().then(c => {
             if (!c) return;
             setCatalog(c);
+            useCatalogTexts(c);
             useServerArt(c.art, this.account.apiBase);
         });
     }
@@ -777,9 +783,11 @@ export class Game {
         this.endlessNew = false;
         this.endlessRank = null;
         const m = this.mode;
+        // An online match flies the stats the server sent with its round; any other, the roster's as it begins.
+        if (!this.online && !this.replay) this.matchStats = [statsOf(this.picks[0]), statsOf(this.picks[1])];
         this.recorder =
             !this.replay && (m === 'cpu' || m === 'versus' || m === 'endless')
-                ? new Recorder(m, [this.picks[0].id, this.picks[1].id], this.matchMap)
+                ? new Recorder(m, [this.picks[0].id, this.picks[1].id], this.matchMap, this.matchStats)
                 : null;
         this.newRound(seed);
     }
@@ -847,6 +855,7 @@ export class Game {
         // An online match plays back like two players on one screen: both meadows from the recording.
         this.mode = data.mode === 'online' ? 'versus' : data.mode;
         this.picks = [fairyById(data.fairies[0]) ?? FAIRIES[0], fairyById(data.fairies[1]) ?? FAIRIES[1]];
+        this.matchStats = data.stats ?? [bundledStats(data.fairies[0]), bundledStats(data.fairies[1])];
         this.matchMap = data.map;
         this.wins = [0, 0];
         this.matchBestChain = 0;
@@ -1751,7 +1760,10 @@ export class Game {
         this.account.onProgress = p => this.adoptProgress(p);
         // What's switched off and the art the server keeps: as last heard at once, then the server's word.
         const kept = loadCatalog();
-        if (kept) useServerArt(kept.art, this.account.apiBase);
+        if (kept) {
+            useCatalogTexts(kept);
+            useServerArt(kept.art, this.account.apiBase);
+        }
         this.refreshCatalog();
         const got = await this.account.start(this.synced());
         this.account.goLive(this.presence);
@@ -1826,7 +1838,11 @@ export class Game {
         }
         const crowHere = (seed & 1) === 0;
         const map = this.replay ? this.replay.data.map : (this.forcedMap?.id ?? (this.matchMap || mapForSeed(seed).id));
-        this.round = new RoundSim(this.mode as RoundMode, seed, this.picks, roundIndex, map, crowHere);
+        const flying: [Fairy, Fairy] = [
+            withStats(this.picks[0], this.matchStats[0]),
+            withStats(this.picks[1], this.matchStats[1]),
+        ];
+        this.round = new RoundSim(this.mode as RoundMode, seed, flying, roundIndex, map, crowHere);
         this.recorder?.startRound(seed, { w: C.FIELD_W, h: C.FIELD_H, single: C.VIEW_W === C.FIELD_W });
         this.phase = 'countdown';
         this.phaseT = 0;
@@ -1964,7 +1980,10 @@ export class Game {
     private get lobbyModes(): LobbyMode[] {
         return LOBBY_MODES.map(m => {
             const off = m.action === 'story' || !modeAvailable(m.action);
-            return { ...m, off, ribbon: m.action === 'story' ? 'Coming soon' : 'Not available right now' };
+            // A mode's name and line as the database has them (Story Mode has no row yet).
+            const db = MODES[m.action];
+            const words = db ? { label: db.name.toUpperCase(), sub: db.description } : {};
+            return { ...m, ...words, off, ribbon: m.action === 'story' ? 'Coming soon' : 'Not available right now' };
         });
     }
 
@@ -2466,7 +2485,7 @@ export class Game {
                     this.pickers[1] = { index: ev.i, done: ev.done };
                     break;
                 case 'round':
-                    this.onlineRound(ev.n, ev.seed, ev.map, ev.fairies, ev.wins);
+                    this.onlineRound(ev.n, ev.seed, ev.map, ev.fairies, ev.wins, ev.stats);
                     break;
                 case 'f':
                     if (ev.n === this.roundNo) this.frames.push(...ev.fr);
@@ -2482,9 +2501,18 @@ export class Game {
     }
 
     /** The server dealt a round: the match's first (from fairy select) or the next. */
-    private onlineRound(n: number, seed: number, map: string, fairies: [string, string], wins: [number, number]): void {
+    private onlineRound(
+        n: number,
+        seed: number,
+        map: string,
+        fairies: [string, string],
+        wins: [number, number],
+        stats?: [FairyStats, FairyStats],
+    ): void {
         this.roundNo = n;
         this.matchMap = map;
+        // The server's stats for the match (an older server's are the game's own).
+        this.matchStats = stats ?? [bundledStats(fairies[0]), bundledStats(fairies[1])];
         if (!this.inGame || this.phase === 'matchOver') {
             // A new match: both picks, in the server's seat order.
             this.picks = [fairyById(fairies[0]) ?? FAIRIES[0], fairyById(fairies[1]) ?? FAIRIES[1]];

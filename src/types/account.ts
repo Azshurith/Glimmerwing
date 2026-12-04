@@ -1,3 +1,4 @@
+import type { FairyStats } from './characters';
 import type { MatchOutcome, Progress, Settings } from './progress';
 
 /** A copy of something saved for a player, stamped with the browser's clock (ms) when it was saved. */
@@ -41,6 +42,36 @@ export interface CatalogResponse {
     disabledModes?: string[];
     /** The art the database holds, by fairy and map code (a server from before art was kept has none). */
     art?: CatalogArt;
+    /** The fairies', maps' and modes' texts (and the fairies' stats) as the database has them, by code. */
+    fairies?: Record<string, CatalogFairy>;
+    maps?: Record<string, CatalogMap>;
+    modes?: Record<string, CatalogMode>;
+}
+
+/** A fairy as the database has her: her names and words, and her stats. */
+export interface CatalogFairy {
+    name: string;
+    blurb: string;
+    chargeName: string;
+    bombName: string;
+    guardianName: string;
+    extraName: string;
+    /** Her own words for her shot and bomb ('' for the style's usual description). */
+    shotText: string;
+    bombText: string;
+    stats: FairyStats;
+}
+
+/** A map (a stage) as the database has it. */
+export interface CatalogMap {
+    name: string;
+    blurb: string;
+}
+
+/** A game mode as the database has it: its name and a line under it. */
+export interface CatalogMode {
+    name: string;
+    description: string;
 }
 
 /**
