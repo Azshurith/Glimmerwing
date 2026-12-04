@@ -2,13 +2,11 @@
 // (types_roles), the guild skills and what opens each (skills, skills_requirements) and the weekly quests (quests).
 // A row the game has and the database hasn't is added; rows already there are left alone, so one changed or
 // switched off in the database stays as it is.
+import { In } from 'typeorm';
+import type { EntityManager } from 'typeorm';
+import { QuestRow, RoleType, SkillRequirementRow, SkillRow } from '@server/database/entities/Catalog';
 import { GUILD_SKILLS } from '@/data/guild-skills';
 import { GUILD_QUESTS } from '@/data/guilds';
-
-/** Something that runs SQL: a DataSource, or a migration's QueryRunner. */
-interface Runs {
-    query(sql: string, args?: unknown[]): Promise<unknown>;
-}
 
 /** The members' roles, highest first: their code, name and place in that order. */
 export const ROLES: [string, string, number][] = [
@@ -18,47 +16,51 @@ export const ROLES: [string, string, number][] = [
 ];
 
 /** Add the guild catalog rows the game has and the database hasn't. */
-export async function seedGuildCatalog(db: Runs): Promise<void> {
-    await db.query(
-        `INSERT IGNORE INTO types_roles (code, name, sort_order) VALUES ${ROLES.map(() => '(?, ?, ?)').join(', ')}`,
-        ROLES.flat(),
-    );
-    await db.query(
-        `INSERT IGNORE INTO skills (code, name, description, effect_label, effect_unit, effect_base,
-            effect_step, max_level, base_exp, tree_col, tree_row)
-         VALUES ${GUILD_SKILLS.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ')}`,
-        GUILD_SKILLS.flatMap(s => [
-            s.code,
-            s.name,
-            s.description,
-            s.label,
-            s.unit,
-            s.base,
-            s.step,
-            s.max,
-            s.exp,
-            s.col,
-            s.row,
-        ]),
-    );
+export async function seedGuildCatalog(db: EntityManager): Promise<void> {
+    /** An insert that skips rows already there (by their unique code or pair). */
+    const add = () => db.createQueryBuilder().insert();
+    await add()
+        .into(RoleType)
+        .values(ROLES.map(([code, name, sortOrder]) => ({ code, name, sortOrder })))
+        .orIgnore()
+        .execute();
+    await add()
+        .into(SkillRow)
+        .values(
+            GUILD_SKILLS.map(s => ({
+                code: s.code,
+                name: s.name,
+                description: s.description,
+                effectLabel: s.label,
+                effectUnit: s.unit,
+                effectBase: s.base,
+                effectStep: s.step,
+                maxLevel: s.max,
+                baseExp: s.exp,
+                treeCol: s.col,
+                treeRow: String(s.row),
+            })),
+        )
+        .orIgnore()
+        .execute();
     // What opens each skill: only for a skill with none yet (one already there keeps the requirements it has).
+    const skills = await db.find(SkillRow, { where: { code: In(GUILD_SKILLS.map(s => s.code)) }, withDeleted: true });
+    const idOf = new Map(skills.map(s => [s.code, s.id]));
     for (const s of GUILD_SKILLS) {
-        if (!s.needs.length) continue;
-        const [had] = (await db.query(
-            `SELECT COUNT(*) AS n FROM skills_requirements x JOIN skills s ON s.id = x.skill_id WHERE s.code = ?`,
-            [s.code],
-        )) as { n: number | string }[];
-        if (Number(had.n)) continue;
-        for (const n of s.needs)
-            await db.query(
-                `INSERT IGNORE INTO skills_requirements (skill_id, requires_skill_id, level)
-                 SELECT s.id, r.id, ? FROM skills s JOIN skills r ON r.code = ? WHERE s.code = ?`,
-                [n.level, n.code, s.code],
-            );
+        const id = idOf.get(s.code);
+        if (!s.needs.length || id === undefined) continue;
+        if (await db.count(SkillRequirementRow, { where: { skillId: id }, withDeleted: true })) continue;
+        const rows = s.needs.flatMap(n => {
+            const requiresSkillId = idOf.get(n.code);
+            return requiresSkillId === undefined ? [] : [{ skillId: id, requiresSkillId, level: n.level }];
+        });
+        if (rows.length) await add().into(SkillRequirementRow).values(rows).orIgnore().execute();
     }
-    await db.query(
-        `INSERT IGNORE INTO quests (code, name, target, xp, sort_order)
-         VALUES ${GUILD_QUESTS.map(() => '(?, ?, ?, ?, ?)').join(', ')}`,
-        GUILD_QUESTS.flatMap((q, i) => [q.code, q.name, q.target, q.xp, i + 1]),
-    );
+    await add()
+        .into(QuestRow)
+        .values(
+            GUILD_QUESTS.map((q, i) => ({ code: q.code, name: q.name, target: q.target, xp: q.xp, sortOrder: i + 1 })),
+        )
+        .orIgnore()
+        .execute();
 }

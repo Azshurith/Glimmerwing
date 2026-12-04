@@ -1,8 +1,8 @@
 import { defineRequest } from '@server/requests/Request';
-import type { IRequest } from '@server/requests/Request';
 import type { RequestContext } from '@server/requests/RequestContext';
 import { HttpError } from '@server/helper/HttpError';
 import { int } from '@server/helper/Validate';
+import type { IRequest } from '@server/interfaces';
 
 /** Keep the player's settings: the newer of the server's copy and this one wins. */
 export class SaveSettings implements IRequest {

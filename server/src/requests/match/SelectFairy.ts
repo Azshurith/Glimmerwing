@@ -1,5 +1,5 @@
 import { defineSocketRequest } from '@server/requests/SocketRequest';
-import type { ISocketRequest, SocketContext } from '@server/requests/SocketRequest';
+import type { ISocketRequest, SocketContext } from '@server/interfaces';
 
 /** The player's cursor and pick on fairy select (`{t:'sel', i, done, id}`); the match checks the pick. */
 export class SelectFairy implements ISocketRequest {

@@ -1,7 +1,7 @@
 import { defineSocketRequest } from '@server/requests/SocketRequest';
-import type { ISocketRequest, SocketContext } from '@server/requests/SocketRequest';
 import { identify } from '@server/helper/Identify';
 import { str } from '@server/helper/Validate';
+import type { ISocketRequest, SocketContext } from '@server/interfaces';
 
 /** Queue for a quick match with anyone on the same version (`{t:'quick', v, token?}`). */
 export class QuickMatch implements ISocketRequest {

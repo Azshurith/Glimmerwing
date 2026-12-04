@@ -1,6 +1,6 @@
 import { defineRequest } from '@server/requests/Request';
-import type { IRequest } from '@server/requests/Request';
 import type { RequestContext } from '@server/requests/RequestContext';
+import type { IRequest } from '@server/interfaces';
 
 /** Make a member an officer (the leader). */
 export class GuildPromote implements IRequest {

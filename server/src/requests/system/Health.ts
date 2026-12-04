@@ -1,6 +1,6 @@
 import { defineRequest } from '@server/requests/Request';
-import type { IRequest } from '@server/requests/Request';
 import type { RequestContext } from '@server/requests/RequestContext';
+import type { IRequest } from '@server/interfaces';
 
 /** Whether the API is up, and which database it keeps saves in. */
 export class Health implements IRequest {

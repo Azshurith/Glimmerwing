@@ -1,8 +1,8 @@
 import { defineRequest } from '@server/requests/Request';
-import type { IRequest } from '@server/requests/Request';
 import type { RequestContext } from '@server/requests/RequestContext';
 import { freshProgress } from '@/game/rewards';
 import type { Progress } from '@/types';
+import type { IRequest } from '@server/interfaces';
 
 /** Start the player's progress again from nothing. */
 export class ResetProgress implements IRequest {

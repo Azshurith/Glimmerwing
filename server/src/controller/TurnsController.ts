@@ -2,7 +2,7 @@
  * Each player's results are counted one at a time, so two at once (a game sent twice, or an online match ending
  * while a VS CPU game is being checked) can't both add to the same progress.
  */
-export class Turns {
+export class TurnsController {
     private queues = new Map<number, Promise<unknown>>();
 
     /** Run `job` after anything else of player `id`'s still being counted. */

@@ -23,7 +23,7 @@ import type { IncomingMessage, Server } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { Connection, frame } from './Connection';
 import { SocketRequestFactory } from '@server/requests/SocketRequest';
-import type { Services } from '@server/Server';
+import type { Services } from '@server/interfaces';
 
 const MAX_MSG = 64 * 1024;
 

@@ -1,6 +1,6 @@
 import { defineRequest } from '@server/requests/Request';
-import type { IRequest } from '@server/requests/Request';
 import type { RequestContext } from '@server/requests/RequestContext';
+import type { IRequest } from '@server/interfaces';
 
 /** Change the guild: its notice, motto, who may join, banner, name or tag (as the player's role allows). */
 export class GuildUpdate implements IRequest {

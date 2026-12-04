@@ -1,26 +1,6 @@
 // A message a game sends over its WebSocket (network/WebSocketServer.ts): one class per message, in
 // requests/<area>/, registered with `defineSocketRequest` under the message's `t`; register.ts imports them all.
-import type { Connection } from '@server/network/Connection';
-import type { Services } from '@server/Server';
-
-/** One message being handled: whose connection it came on, the message itself and the server's parts. */
-export interface SocketContext {
-    conn: Connection;
-    msg: Record<string, unknown>;
-    services: Services;
-}
-
-/** A socket message's handler. */
-export interface ISocketRequest {
-    /** Handle the message (anything in it is checked as it's used). */
-    onRequest(ctx: SocketContext): void | Promise<void>;
-}
-
-/** A socket message's registration: its `t` and its handler's class. */
-export interface SocketRequestRegistration {
-    name: string;
-    handler: new () => ISocketRequest;
-}
+import type { ISocketRequest, SocketRequestRegistration } from '@server/interfaces';
 
 /** Every socket message by its `t`. */
 export class SocketRequestFactory {

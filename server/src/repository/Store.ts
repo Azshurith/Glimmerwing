@@ -1,21 +1,35 @@
-// What the API and the online matches keep in the database, through the TypeORM entities. Fairies, maps and modes
-// come and go as the game's codes ('pip', 'forest', 'cpu'); the tables hold their catalog ids (fairy_id, map_id,
-// mode_id), which the catalog turns them into and back. Soft-deleted rows
-// (deleted_at set) are left out of everything: the repositories do that themselves, and the few raw queries
-// (rankings and summaries) say so in their WHERE.
+// What the API and the online matches keep in the database, through the TypeORM entities and their repositories.
+// Fairies, maps and modes come and go as the game's codes ('pip', 'forest', 'cpu'); the tables hold their catalog
+// ids (fairy_id, map_id, mode_id), which the catalog turns them into and back. Soft-deleted rows (deleted_at set)
+// are left out of everything: the repositories and query builders do that themselves.
 import { randomBytes } from 'node:crypto';
-import type { DataSource, Repository } from 'typeorm';
-import type { Catalog } from '@server/controller/Catalog';
-import { fromJson } from '@server/database/entities/Columns';
-import { GUILD_XP } from '@/data/guilds';
-import { CRESTS, boosted, skillEffect, skillLevels } from '@/data/guild-skills';
+import { In, MoreThan } from 'typeorm';
+import type { DataSource, Repository, SelectQueryBuilder } from 'typeorm';
+import { messagesOf } from './Messages';
+import type { CatalogController } from '@server/controller/CatalogController';
+import { Character, GameMap } from '@server/database/entities/Catalog';
 import { ChatRow } from '@server/database/entities/Chat';
+import { fromJson } from '@server/database/entities/Columns';
 import { EndlessRun } from '@server/database/entities/EndlessRun';
+import { FriendRow } from '@server/database/entities/Friend';
+import { GuildMemberRow, GuildRow, GuildSkillRow } from '@server/database/entities/Guild';
 import { MatchRow } from '@server/database/entities/Match';
 import { Player } from '@server/database/entities/Player';
 import { ProgressRow } from '@server/database/entities/Progress';
 import { ReplayRow } from '@server/database/entities/Replay';
 import { SettingsRow } from '@server/database/entities/Settings';
+import type {
+    ChannelRef,
+    EndlessInput,
+    MatchInput,
+    PlayerRef,
+    RankRaw,
+    ReplayInput,
+    SavedDoc,
+    SharedReplay,
+} from '@server/interfaces';
+import { GUILD_XP } from '@/data/guilds';
+import { CRESTS, boosted, skillEffect, skillLevels } from '@/data/guild-skills';
 import type {
     ChatMessage,
     PlayerLook,
@@ -39,90 +53,15 @@ export function replayCode(): string {
     return s;
 }
 
-/** A player as the API hands them out. */
-export interface PlayerRef {
-    id: number;
-    name: string;
-}
-
-/** A chat channel as the API hands it out: its code and its types_channels id. */
-export interface ChannelRef {
-    code: string;
-    id: number;
-}
-
-/** A saved document and when it was saved (ms). */
-export interface SavedDoc<T> {
-    data: T;
-    savedAt: number;
-}
-
-/** A finished match to keep in the history. */
-export interface MatchInput {
-    mode: string;
-    map: string;
-    fairy: string;
-    rivalFairy: string;
-    roundsWon: number;
-    roundsLost: number;
-    won: boolean;
-    bestChain: number;
-    trophyDelta: number;
-    seconds: number;
-    /** The players_replays id of its replay. */
-    replayId?: string | null;
-}
-
-/** A finished Endless run. */
-export interface EndlessInput {
-    seconds: number;
-    guardians: number;
-    fairy: string;
-    map: string;
-    bestChain: number;
-    /** The players_replays id of its replay. */
-    replayId?: string | null;
-}
-
-/** A replay to keep. */
-export interface ReplayInput {
-    mode: string;
-    map: string;
-    version: string;
-    seconds: number;
-    recorded: number | null;
-    data: unknown;
-}
-
-/** A shared replay as GET /api/replays/<code> answers. */
-export interface SharedReplay {
-    code: string;
-    mode: string;
-    map: string;
-    version: string;
-    seconds: number;
-    name: string;
-    at: string;
-    data: unknown;
-}
-
 /** Whether an error is a duplicate key on the index called `index`. */
 function duplicateOn(e: unknown, index: string): boolean {
     const err = e as { code?: string; message?: string; driverError?: { code?: string } };
     const code = err.code ?? err.driverError?.code;
-    return code === 'ER_DUP_ENTRY' && String(err.message ?? '').includes(index);
+    return code === 'ER_DUP_ENTRY' && (err.message ?? '').includes(index);
 }
 
 /** A date column as ISO text. */
 const iso = (d: Date | string) => new Date(d).toISOString();
-
-/** A line of the trophy ranking as the database gives it. */
-interface RankRowSql {
-    player_id: number;
-    name: string;
-    avatar: string | null;
-    trophies: number;
-}
 
 /** The players, their saves, their history and their replays, kept in MariaDB. */
 export class Store {
@@ -137,7 +76,7 @@ export class Store {
 
     constructor(
         private db: DataSource,
-        private catalog: Catalog,
+        private catalog: CatalogController,
     ) {
         this.players = db.getRepository(Player);
         this.progress = db.getRepository(ProgressRow);
@@ -146,11 +85,6 @@ export class Store {
         this.runs = db.getRepository(EndlessRun);
         this.replays = db.getRepository(ReplayRow);
         this.chats = db.getRepository(ChatRow);
-    }
-
-    /** Rows of a raw query. */
-    private rows<T>(sql: string, args: unknown[] = []): Promise<T[]> {
-        return this.db.query(sql, args) as Promise<T[]>;
     }
 
     /** A new guest. */
@@ -256,33 +190,21 @@ export class Store {
      * more of each with the guild's Shared Glory and Crest Hoard. A player in no guild earns neither.
      */
     async creditGuild(id: number, xp: number, crests: number): Promise<void> {
-        const [m] = await this.rows<{ guild_id: number }>(
-            `SELECT m.guild_id FROM guilds_members m JOIN guilds g ON g.id = m.guild_id AND g.deleted_at IS NULL
-             WHERE m.player_id = ? AND m.deleted_at IS NULL`,
-            [id],
-        );
-        if (!m) return;
-        const gid = Number(m.guild_id);
+        const member = await this.db.getRepository(GuildMemberRow).findOneBy({ playerId: id });
+        if (!member || !(await this.db.getRepository(GuildRow).existsBy({ id: member.guildId }))) return;
+        const gid = member.guildId;
+        const started = await this.db.getRepository(GuildSkillRow).findBy({ guildId: gid });
         const levels = skillLevels(
-            (
-                await this.rows<{ code: GuildSkillCode; level: number }>(
-                    `SELECT s.code, g.level FROM guilds_skills g JOIN skills s ON s.id = g.skill_id
-                     WHERE g.guild_id = ? AND g.deleted_at IS NULL`,
-                    [gid],
-                )
-            ).map(s => ({ code: s.code, level: Number(s.level), exp: 0 })),
+            started.map(s => ({ code: this.catalog.skillCode(s.skillId) as GuildSkillCode, level: s.level, exp: 0 })),
         );
         const defs = this.catalog.skillDefs();
         const gain = boosted(xp, skillEffect(defs, levels, 'glory')),
             earned = boosted(crests, skillEffect(defs, levels, 'hoard'));
-        if (gain > 0)
-            await this.rows(
-                `UPDATE guilds g JOIN guilds_members m ON m.guild_id = g.id AND m.deleted_at IS NULL
-                 SET g.xp = g.xp + ?, m.contributed = m.contributed + ?
-                 WHERE m.player_id = ? AND g.id = ?`,
-                [gain, gain, id, gid],
-            );
-        if (earned > 0) await this.rows('UPDATE players SET crests = crests + ? WHERE id = ?', [earned, id]);
+        if (gain > 0) {
+            await this.db.getRepository(GuildRow).increment({ id: gid }, 'xp', gain);
+            await this.db.getRepository(GuildMemberRow).increment({ id: member.id }, 'contributed', gain);
+        }
+        if (earned > 0) await this.players.increment({ id }, 'crests', earned);
     }
 
     /** The player's latest matches, newest first. */
@@ -306,53 +228,58 @@ export class Store {
 
     /** The player's match history, newest first: matches and Endless runs together, each with its replay's code. */
     async history(id: number, limit: number): Promise<HistoryEntry[]> {
-        const rows = await this.rows<{
-            mode: string;
-            map: string;
-            fairy: string;
-            rival_fairy: string | null;
-            rounds_won: number;
-            rounds_lost: number;
-            won: number;
-            best_chain: number;
-            trophy_delta: number;
-            seconds: number;
-            guardians: number;
-            created_at: Date;
-            replay: string | null;
-            recorded: string | number | null;
-        }>(
-            `SELECT h.*, t.code AS mode, m.code AS map, f.code AS fairy, rf.code AS rival_fairy, r.code AS replay,
-                r.recorded FROM (
-                SELECT mode_id, map_id, fairy_id, rival_fairy_id, rounds_won, rounds_lost, won, best_chain,
-                    trophy_delta, seconds, 0 AS guardians, replay_id, created_at
-                FROM players_matches WHERE player_id = ? AND deleted_at IS NULL
-                UNION ALL
-                SELECT (SELECT id FROM types_modes WHERE code = 'endless'), map_id, fairy_id, NULL, 0, 0, 0,
-                    best_chain, 0, seconds, guardians, replay_id, created_at
-                FROM players_runs WHERE player_id = ? AND deleted_at IS NULL
-             ) h JOIN types_modes t ON t.id = h.mode_id JOIN maps m ON m.id = h.map_id
-                JOIN characters f ON f.id = h.fairy_id LEFT JOIN characters rf ON rf.id = h.rival_fairy_id
-                LEFT JOIN players_replays r ON r.id = h.replay_id AND r.deleted_at IS NULL
-             ORDER BY h.created_at DESC LIMIT ?`,
-            [id, id, limit],
-        );
-        return rows.map(x => ({
-            mode: x.mode,
-            map: x.map,
-            fairy: x.fairy,
-            rivalFairy: x.rival_fairy,
-            roundsWon: Number(x.rounds_won),
-            roundsLost: Number(x.rounds_lost),
-            won: !!Number(x.won),
-            bestChain: Number(x.best_chain),
-            trophyDelta: Number(x.trophy_delta),
-            seconds: Number(x.seconds),
-            guardians: Number(x.guardians),
-            at: iso(x.created_at),
-            replay: x.replay,
-            recorded: x.recorded == null ? null : Number(x.recorded),
-        }));
+        const order = { createdAt: 'DESC' as const, id: 'DESC' as const };
+        const [matches, runs] = await Promise.all([
+            this.matches.find({ where: { playerId: id }, order, take: limit }),
+            this.runs.find({ where: { playerId: id }, order, take: limit }),
+        ]);
+        const ids = [...matches, ...runs].map(x => x.replayId).filter((x): x is string => x != null);
+        const kept = ids.length
+            ? await this.replays.find({ select: { id: true, code: true, recorded: true }, where: { id: In(ids) } })
+            : [];
+        const replay = new Map(kept.map(r => [String(r.id), r]));
+        const c = this.catalog;
+        /** The replay's code and when it was recorded, if it's still kept. */
+        const of = (rid: string | null) => {
+            const r = rid == null ? undefined : replay.get(String(rid));
+            return { replay: r?.code ?? null, recorded: r?.recorded == null ? null : Number(r.recorded) };
+        };
+        const all: (HistoryEntry & { time: number })[] = [
+            ...matches.map(x => ({
+                mode: c.modeCode(x.modeId),
+                map: c.mapCode(x.mapId),
+                fairy: c.characterCode(x.fairyId),
+                rivalFairy: c.characterCode(x.rivalFairyId) || null,
+                roundsWon: x.roundsWon,
+                roundsLost: x.roundsLost,
+                won: !!x.won,
+                bestChain: x.bestChain,
+                trophyDelta: x.trophyDelta,
+                seconds: x.seconds,
+                guardians: 0,
+                at: iso(x.createdAt),
+                time: new Date(x.createdAt).getTime(),
+                ...of(x.replayId),
+            })),
+            ...runs.map(x => ({
+                mode: 'endless',
+                map: c.mapCode(x.mapId),
+                fairy: c.characterCode(x.fairyId),
+                rivalFairy: null,
+                roundsWon: 0,
+                roundsLost: 0,
+                won: false,
+                bestChain: x.bestChain,
+                trophyDelta: 0,
+                seconds: x.seconds,
+                guardians: x.guardians,
+                at: iso(x.createdAt),
+                time: new Date(x.createdAt).getTime(),
+                ...of(x.replayId),
+            })),
+        ];
+        all.sort((a, b) => b.time - a.time);
+        return all.slice(0, limit).map(({ time: _time, ...entry }) => entry);
     }
 
     /** Add an Endless run; answers with where the player's best now ranks. */
@@ -377,53 +304,57 @@ export class Store {
 
     /** Where a player's best Endless run ranks among every player's best, or null without one. */
     async endlessRank(id: number): Promise<EndlessRank | null> {
-        const [mine] = await this.rows<{ best: number | null }>(
-            'SELECT MAX(seconds) AS best FROM players_runs WHERE player_id = ? AND deleted_at IS NULL',
-            [id],
-        );
-        if (mine?.best == null) return null;
-        const best = Number(mine.best);
-        // Every player's best: how many beat this one, and how many there are.
-        const bests = `SELECT MAX(r.seconds) AS best FROM players_runs r
-            JOIN players p ON p.id = r.player_id AND p.deleted_at IS NULL
-            WHERE r.deleted_at IS NULL GROUP BY r.player_id`;
-        const [ahead] = await this.rows<{ n: number | string }>(
-            `SELECT COUNT(*) AS n FROM (${bests}) b WHERE b.best > ?`,
-            [best],
-        );
-        const [all] = await this.rows<{ n: number | string }>(`SELECT COUNT(*) AS n FROM (${bests}) b`);
-        return { rank: Number(ahead.n) + 1, players: Number(all.n), best };
+        const mine = await this.runs.maximum('seconds', { playerId: id });
+        if (mine == null) return null;
+        const best = Number(mine);
+        /** Everyone (still a player) with an Endless run, counted once each. */
+        const players = () =>
+            this.runs
+                .createQueryBuilder('r')
+                .innerJoin(Player, 'p', 'p.id = r.playerId AND p.deletedAt IS NULL')
+                .select('COUNT(DISTINCT r.playerId)', 'n');
+        const ahead = await players().where('r.seconds > :best', { best }).getRawOne<{ n: number | string }>();
+        const all = await players().getRawOne<{ n: number | string }>();
+        return { rank: Number(ahead?.n ?? 0) + 1, players: Number(all?.n ?? 0), best };
     }
 
     /** The Endless leaderboard: each player's best run, best first. */
     async leaderboard(limit: number): Promise<LeaderEntry[]> {
-        const rows = await this.rows<{
-            player_id: number;
-            name: string;
-            seconds: number;
-            guardians: number;
-            fairy: string;
-            map: string;
-            created_at: Date;
-        }>(
-            `SELECT t.player_id, t.name, t.seconds, t.guardians, c.code AS fairy, m.code AS map, t.created_at FROM (
-                SELECT r.player_id, p.name, r.seconds, r.guardians, r.fairy_id, r.map_id, r.created_at,
-                    ROW_NUMBER() OVER (PARTITION BY r.player_id ORDER BY r.seconds DESC, r.id) AS rn
-                FROM players_runs r JOIN players p ON p.id = r.player_id AND p.deleted_at IS NULL
-                WHERE r.deleted_at IS NULL
-             ) t JOIN characters c ON c.id = t.fairy_id JOIN maps m ON m.id = t.map_id
-             WHERE t.rn = 1 ORDER BY t.seconds DESC, t.created_at LIMIT ?`,
-            [limit],
-        );
-        return rows.map(x => ({
-            playerId: Number(x.player_id),
-            name: x.name,
-            seconds: Number(x.seconds),
-            guardians: Number(x.guardians),
-            fairy: x.fairy,
-            map: x.map,
-            at: iso(x.created_at),
-        }));
+        const top = await this.runs
+            .createQueryBuilder('r')
+            .innerJoin(Player, 'p', 'p.id = r.playerId AND p.deletedAt IS NULL')
+            .select('r.playerId', 'playerId')
+            .addSelect('MAX(r.seconds)', 'best')
+            .groupBy('r.playerId')
+            .orderBy('best', 'DESC')
+            .addOrderBy('r.playerId', 'ASC')
+            .limit(limit)
+            .getRawMany<{ playerId: number | string; best: number | string }>();
+        if (!top.length) return [];
+        const ids = top.map(t => Number(t.playerId));
+        const [runs, players] = await Promise.all([
+            this.runs.find({ where: { playerId: In(ids) }, order: { seconds: 'DESC', id: 'ASC' } }),
+            this.players.findBy({ id: In(ids) }),
+        ]);
+        const names = new Map(players.map(p => [p.id, p.name]));
+        const c = this.catalog;
+        return ids.flatMap(pid => {
+            // Each player's best run: the first of theirs, as they're ordered best first.
+            const r = runs.find(x => x.playerId === pid);
+            return r
+                ? [
+                      {
+                          playerId: pid,
+                          name: names.get(pid) ?? '',
+                          seconds: r.seconds,
+                          guardians: r.guardians,
+                          fairy: c.characterCode(r.fairyId),
+                          map: c.mapCode(r.mapId),
+                          at: iso(r.createdAt),
+                      },
+                  ]
+                : [];
+        });
     }
 
     /**
@@ -434,42 +365,56 @@ export class Store {
     async ranking(id: number, limit: number, friends = false): Promise<RankingResponse> {
         // The friends' board ranks only the player and those they're friends with.
         const among = friends
-            ? ` AND (pp.player_id = ${Number(id)} OR pp.player_id IN (SELECT f.friend_id FROM players_friends f
-                WHERE f.player_id = ${Number(id)} AND f.status = 'accepted' AND f.deleted_at IS NULL))`
-            : '';
-        const ranked = `FROM players_progress pp JOIN players p ON p.id = pp.player_id AND p.deleted_at IS NULL
-            WHERE pp.deleted_at IS NULL${among}`;
-        const rows = await this.rows<RankRowSql>(
-            `SELECT pp.player_id, p.name, p.avatar, pp.trophies ${ranked} ORDER BY pp.trophies DESC, pp.player_id
-             LIMIT ?`,
-            [limit],
-        );
+            ? [
+                  id,
+                  ...(
+                      await this.db
+                          .getRepository(FriendRow)
+                          .find({ select: { friendId: true }, where: { playerId: id, status: 'accepted' } })
+                  ).map(f => f.friendId),
+              ]
+            : null;
+        /** Everyone ranked: their progress beside them (still players), and only the friends on that board. */
+        const ranked = (): SelectQueryBuilder<ProgressRow> => {
+            const q = this.progress
+                .createQueryBuilder('pp')
+                .innerJoin(Player, 'p', 'p.id = pp.playerId AND p.deletedAt IS NULL');
+            return among ? q.where('pp.playerId IN (:...among)', { among }) : q;
+        };
+        /** Its lines as they're read: who, their face and their trophies. */
+        const lines = (q: SelectQueryBuilder<ProgressRow>) =>
+            q
+                .select('pp.playerId', 'playerId')
+                .addSelect('p.name', 'name')
+                .addSelect('p.avatar', 'avatar')
+                .addSelect('pp.trophies', 'trophies');
         /** One row as a line of the ranking at place `rank`. */
-        const entry = (x: RankRowSql, rank: number): RankEntry => ({
+        const entry = (x: RankRaw, rank: number): RankEntry => ({
             rank,
-            playerId: Number(x.player_id),
+            playerId: Number(x.playerId),
             name: x.name,
             avatar: x.avatar ?? 'pip',
             trophies: Number(x.trophies),
         });
+        const rows = await lines(ranked())
+            .orderBy('pp.trophies', 'DESC')
+            .addOrderBy('pp.playerId', 'ASC')
+            .limit(limit)
+            .getRawMany<RankRaw>();
         const top = rows.map((x, i) => entry(x, i + 1));
-        const [all] = await this.rows<{ n: number | string }>(`SELECT COUNT(*) AS n ${ranked}`);
+        const players = await ranked().getCount();
         let me = top.find(e => e.playerId === id) ?? null;
         if (!me) {
-            const [mine] = await this.rows<RankRowSql>(
-                `SELECT pp.player_id, p.name, p.avatar, pp.trophies ${ranked} AND pp.player_id = ?`,
-                [id],
-            );
+            const mine = await lines(ranked()).andWhere('pp.playerId = :id', { id }).getRawOne<RankRaw>();
             if (mine) {
                 const t = Number(mine.trophies);
-                const [ahead] = await this.rows<{ n: number | string }>(
-                    `SELECT COUNT(*) AS n ${ranked} AND (pp.trophies > ? OR (pp.trophies = ? AND pp.player_id < ?))`,
-                    [t, t, id],
-                );
-                me = entry(mine, Number(ahead.n) + 1);
+                const ahead = await ranked()
+                    .andWhere('(pp.trophies > :t OR (pp.trophies = :t AND pp.playerId < :id))', { t, id })
+                    .getCount();
+                me = entry(mine, ahead + 1);
             }
         }
-        return { top, me, players: Number(all.n) };
+        return { top, me, players };
     }
 
     /** Keep a replay; answers with its row id and share code. */
@@ -497,53 +442,46 @@ export class Store {
 
     /** A replay by its share code, with who played it, or null. */
     async getReplay(code: string): Promise<SharedReplay | null> {
-        const [r] = await this.rows<{
-            code: string;
-            mode: string;
-            map: string;
-            version: string;
-            seconds: number;
-            data: unknown;
-            created_at: Date;
-            name: string;
-        }>(
-            `SELECT r.code, t.code AS mode, m.code AS map, r.version, r.seconds, r.data, r.created_at, p.name
-             FROM players_replays r JOIN players p ON p.id = r.player_id
-                JOIN types_modes t ON t.id = r.mode_id JOIN maps m ON m.id = r.map_id
-             WHERE r.code = ? AND r.deleted_at IS NULL`,
-            [code],
-        );
+        const r = await this.replays.findOneBy({ code });
         if (!r) return null;
+        const p = await this.players.findOne({ where: { id: r.playerId }, withDeleted: true });
         return {
             code: r.code,
-            mode: r.mode,
-            map: r.map,
+            mode: this.catalog.modeCode(r.modeId),
+            map: this.catalog.mapCode(r.mapId),
             version: r.version,
-            seconds: Number(r.seconds),
-            name: r.name,
-            at: iso(r.created_at),
-            data: fromJson(r.data),
+            seconds: r.seconds,
+            name: p?.name ?? '',
+            at: iso(r.createdAt),
+            data: r.data,
         };
     }
 
-    /** The player's replays, newest first, without their recordings. */
+    /** The player's replays, newest first, without their recordings (only who flew and the score, read from them). */
     async listReplays(id: number, limit: number): Promise<ReplaySummary[]> {
-        const rows = await this.rows<{
-            code: string;
-            mode: string;
-            map: string;
-            seconds: number;
-            created_at: Date;
-            recorded: string | number | null;
-            fairies: unknown;
-            wins: unknown;
-        }>(
-            `SELECT r.code, t.code AS mode, m.code AS map, r.seconds, r.created_at, r.recorded,
-                JSON_EXTRACT(r.data, '$.fairies') AS fairies, JSON_EXTRACT(r.data, '$.wins') AS wins
-             FROM players_replays r JOIN types_modes t ON t.id = r.mode_id JOIN maps m ON m.id = r.map_id
-             WHERE r.player_id = ? AND r.deleted_at IS NULL ORDER BY r.id DESC LIMIT ?`,
-            [id, limit],
-        );
+        const rows = await this.replays
+            .createQueryBuilder('r')
+            .select('r.code', 'code')
+            .addSelect('r.modeId', 'modeId')
+            .addSelect('r.mapId', 'mapId')
+            .addSelect('r.seconds', 'seconds')
+            .addSelect('r.createdAt', 'createdAt')
+            .addSelect('r.recorded', 'recorded')
+            .addSelect("JSON_EXTRACT(r.data, '$.fairies')", 'fairies')
+            .addSelect("JSON_EXTRACT(r.data, '$.wins')", 'wins')
+            .where('r.playerId = :id', { id })
+            .orderBy('r.id', 'DESC')
+            .limit(limit)
+            .getRawMany<{
+                code: string;
+                modeId: number | string;
+                mapId: number | string;
+                seconds: number | string;
+                createdAt: Date;
+                recorded: string | number | null;
+                fairies: unknown;
+                wins: unknown;
+            }>();
         /** A JSON array value, or null. */
         const pair = <T>(v: unknown): [T, T] | null => {
             try {
@@ -555,10 +493,10 @@ export class Store {
         };
         return rows.map(x => ({
             code: x.code,
-            mode: x.mode,
-            map: x.map,
+            mode: this.catalog.modeCode(Number(x.modeId)),
+            map: this.catalog.mapCode(Number(x.mapId)),
             seconds: Number(x.seconds),
-            at: iso(x.created_at),
+            at: iso(x.createdAt),
             fairies: pair<string>(x.fairies),
             wins: pair<number>(x.wins),
             recorded: x.recorded == null ? null : Number(x.recorded),
@@ -566,12 +504,8 @@ export class Store {
     }
 
     /** A chat channel's id by its code, if it's open (enabled and not deleted). */
-    async channelId(code: string): Promise<number | null> {
-        const [r] = await this.rows<{ id: number | string }>(
-            'SELECT id FROM types_channels WHERE code = ? AND is_enabled = 1 AND deleted_at IS NULL',
-            [code],
-        );
-        return r ? Number(r.id) : null;
+    channelId(code: string): number | null {
+        return this.catalog.channelId(code);
     }
 
     /** Post a message on a channel; answers with it as the API hands it out. */
@@ -584,49 +518,32 @@ export class Store {
 
     /** A channel's latest messages (at most `limit`, after id `after`), oldest first, with who wrote them. */
     async chat(channel: ChannelRef, after: number, limit: number): Promise<ChatMessage[]> {
-        const rows = await this.rows<{
-            id: number | string;
-            player_id: number;
-            name: string;
-            avatar: string;
-            avatar_frame: string;
-            chat_bubble: string;
-            body: string;
-            created_at: Date;
-        }>(
-            `SELECT c.id, c.player_id, p.name, p.avatar, p.avatar_frame, p.chat_bubble, c.body, c.created_at
-             FROM players_messages c
-             JOIN players p ON p.id = c.player_id AND p.deleted_at IS NULL
-             WHERE c.channel_id = ? AND c.id > ? AND c.deleted_at IS NULL ORDER BY c.id DESC LIMIT ?`,
-            [channel.id, after, limit],
-        );
-        return rows.reverse().map(x => ({
-            id: Number(x.id),
-            channel: channel.code,
-            playerId: Number(x.player_id),
-            name: x.name,
-            body: x.body,
-            at: iso(x.created_at),
-            look: { avatar: x.avatar, frame: x.avatar_frame, bubble: x.chat_bubble },
-        }));
+        const rows = await this.chats.find({
+            where: { channelId: channel.id, id: MoreThan(String(after)) },
+            order: { id: 'DESC' },
+            take: limit,
+        });
+        return messagesOf(this.db, rows, channel.code);
     }
 
     /** A fairy's spritesheet (PNG bytes) by her code, or null when she has none. */
     async characterSheet(code: string): Promise<Buffer | null> {
-        const [r] = await this.rows<{ sheet: Buffer | null }>(
-            'SELECT sprite_sheet AS sheet FROM characters WHERE code = ? AND sprite_sheet IS NOT NULL',
-            [code],
-        );
-        return r?.sheet ?? null;
+        const r = await this.db.getRepository(Character).findOne({
+            select: { id: true, spriteSheet: true },
+            where: { code },
+            withDeleted: true,
+        });
+        return r?.spriteSheet ?? null;
     }
 
     /** A map's monster sheet (PNG bytes) by its code, or null when it has none. */
     async monsterSheet(code: string): Promise<Buffer | null> {
-        const [r] = await this.rows<{ sheet: Buffer | null }>(
-            'SELECT monster_sheet AS sheet FROM maps WHERE code = ? AND monster_sheet IS NOT NULL',
-            [code],
-        );
-        return r?.sheet ?? null;
+        const r = await this.db.getRepository(GameMap).findOne({
+            select: { id: true, monsterSheet: true },
+            where: { code },
+            withDeleted: true,
+        });
+        return r?.monsterSheet ?? null;
     }
 
     /** Close the connection. */

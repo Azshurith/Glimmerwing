@@ -1,7 +1,7 @@
 import { defineRequest } from '@server/requests/Request';
-import type { IRequest } from '@server/requests/Request';
 import type { RequestContext } from '@server/requests/RequestContext';
 import { HttpError } from '@server/helper/HttpError';
+import type { IRequest } from '@server/interfaces';
 
 /** A replay by its code, to watch. */
 export class GetReplay implements IRequest {

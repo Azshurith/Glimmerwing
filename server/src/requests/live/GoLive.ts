@@ -1,7 +1,7 @@
 import { defineSocketRequest } from '@server/requests/SocketRequest';
-import type { ISocketRequest, SocketContext } from '@server/requests/SocketRequest';
 import { whereOf } from '@server/controller/LiveController';
 import { identify } from '@server/helper/Identify';
+import type { ISocketRequest, SocketContext } from '@server/interfaces';
 
 /** A game opening its live connection (`{t:'live', token, where}`): it's online while it stays open. */
 export class GoLive implements ISocketRequest {

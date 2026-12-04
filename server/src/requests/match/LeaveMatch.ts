@@ -1,5 +1,5 @@
 import { defineSocketRequest } from '@server/requests/SocketRequest';
-import type { ISocketRequest, SocketContext } from '@server/requests/SocketRequest';
+import type { ISocketRequest, SocketContext } from '@server/interfaces';
 
 /** Leave the queue, a room or a match; a match in play is forfeited (`{t:'leave'}`). */
 export class LeaveMatch implements ISocketRequest {

@@ -1,15 +1,15 @@
 import { defineRequest } from '@server/requests/Request';
-import type { IRequest } from '@server/requests/Request';
 import type { RequestContext } from '@server/requests/RequestContext';
 import { CHAT_MAX, cleanChat } from '@server/helper/ChatFilter';
 import { HttpError } from '@server/helper/HttpError';
 import { chatPace } from '@server/helper/RateLimit';
+import type { IRequest } from '@server/interfaces';
 
 /** Send a friend a private message; it reaches their open game at once. */
 export class SendDirect implements IRequest {
     /** POST /api/me/direct/:id */
     async onRequest(ctx: RequestContext): Promise<void> {
-        const channel = await ctx.db().channelId('direct');
+        const channel = ctx.db().channelId('direct');
         if (channel == null) throw new HttpError(404, 'Private messages are switched off');
         const p = ctx.me;
         const text = cleanChat(ctx.body.body);

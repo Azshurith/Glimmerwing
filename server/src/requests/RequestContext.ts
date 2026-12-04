@@ -4,8 +4,8 @@ import { HttpError } from '@server/helper/HttpError';
 import { int } from '@server/helper/Validate';
 import type { FriendsStore } from '@server/repository/FriendsStore';
 import type { GuildsStore } from '@server/repository/GuildsStore';
-import type { PlayerRef, Store } from '@server/repository/Store';
-import type { Services } from '@server/Server';
+import type { Store } from '@server/repository/Store';
+import type { PlayerRef, Services } from '@server/interfaces';
 
 /** One request being answered. */
 export class RequestContext {

@@ -2,7 +2,7 @@
 // or a game's live connection).
 import type { Duplex } from 'node:stream';
 import type { OnlineMatch } from '@/server/online';
-import type { PlayerRef } from '@server/repository/Store';
+import type { PlayerRef } from '@server/interfaces';
 
 /** A WebSocket frame. */
 export function frame(opcode: number, payload: Buffer): Buffer {

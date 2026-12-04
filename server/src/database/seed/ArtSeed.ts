@@ -3,6 +3,9 @@
 // left alone, so art changed in the database stays. (Emptying a sheet puts the bundled one back at the next start.)
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { IsNull } from 'typeorm';
+import type { EntityManager } from 'typeorm';
+import { Character, GameMap, Monster } from '@server/database/entities/Catalog';
 import { FAIRIES } from '@/data/characters';
 import { MAPS } from '@/data/maps';
 import { bundledMonsters } from '@/data/monsters';
@@ -11,11 +14,6 @@ import type { MonsterKind, MonsterRole, SpriteAtlas } from '@/types';
 /** The game's assets folder. */
 const ASSETS = join(__dirname, '..', 'assets');
 
-/** Something that runs SQL: a DataSource, or a migration's QueryRunner. */
-interface Runs {
-    query(sql: string, args?: unknown[]): Promise<unknown>;
-}
-
 /** A bundled file's bytes, or null when it isn't there. */
 function file(...path: string[]): Buffer | null {
     const p = join(ASSETS, ...path);
@@ -23,7 +21,7 @@ function file(...path: string[]): Buffer | null {
 }
 
 /** Fill empty sheets and missing monsters from the game's own files. */
-export async function seedArt(db: Runs): Promise<void> {
+export async function seedArt(db: EntityManager): Promise<void> {
     for (const f of FAIRIES) {
         const s = f.sprite;
         const png = s?.file ? file(s.file) : null;
@@ -36,20 +34,19 @@ export async function seedArt(db: Runs): Promise<void> {
             scale: s.scale,
             anims: s.anims,
         };
-        await db.query(
-            'UPDATE characters SET sprite_sheet = ?, sprite_atlas = ? WHERE code = ? AND sprite_sheet IS NULL',
-            [png, JSON.stringify(atlas), f.id],
-        );
+        await db.update(Character, { code: f.id, spriteSheet: IsNull() }, { spriteSheet: png, spriteAtlas: atlas });
     }
     for (const m of MAPS) {
         const sheet = bundledMonsters(m.id);
         const png = sheet ? file('monsters', `${m.id}.png`) : null;
         if (!sheet || !png) continue;
-        await db.query(
-            'UPDATE maps SET monster_sheet = ?, monster_cell = ?, monster_overlay_row = ? ' +
-                'WHERE code = ? AND monster_sheet IS NULL',
-            [png, sheet.cell, sheet.overlay, m.id],
+        await db.update(
+            GameMap,
+            { code: m.id, monsterSheet: IsNull() },
+            { monsterSheet: png, monsterCell: sheet.cell, monsterOverlayRow: sheet.overlay },
         );
+        const map = await db.findOne(GameMap, { where: { code: m.id }, withDeleted: true });
+        if (!map) continue;
         /** What a kind plays in a formation on this map, or null for one the sheet holds but never uses. */
         const role = (k: MonsterKind): MonsterRole | null =>
             k === sheet.big
@@ -61,13 +58,11 @@ export async function seedArt(db: Runs): Promise<void> {
                     : sheet.roster.includes(k)
                       ? 'plain'
                       : null;
-        for (const [kind, row] of Object.entries(sheet.rows) as [MonsterKind, number][]) {
+        const rows = (Object.entries(sheet.rows) as [MonsterKind, number][]).flatMap(([kind, row]) => {
             const r = role(kind);
-            if (!r) continue;
-            await db.query(
-                'INSERT IGNORE INTO monsters (map_id, code, name, role, sheet_row) SELECT id, ?, ?, ?, ? FROM maps WHERE code = ?',
-                [kind, sheet.names[kind] ?? kind, r, row, m.id],
-            );
-        }
+            return r ? [{ mapId: map.id, code: kind, name: sheet.names[kind] ?? kind, role: r, sheetRow: row }] : [];
+        });
+        // Each monster once a map (by its code): one already there is left alone.
+        if (rows.length) await db.createQueryBuilder().insert().into(Monster).values(rows).orIgnore().execute();
     }
 }

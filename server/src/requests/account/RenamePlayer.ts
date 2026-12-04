@@ -1,7 +1,7 @@
 import { defineRequest } from '@server/requests/Request';
-import type { IRequest } from '@server/requests/Request';
 import type { RequestContext } from '@server/requests/RequestContext';
 import { playerName } from '@server/helper/Validate';
+import type { IRequest } from '@server/interfaces';
 
 /** Change the player's name. */
 export class RenamePlayer implements IRequest {

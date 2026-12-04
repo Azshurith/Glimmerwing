@@ -19,11 +19,11 @@
 // game keeps its saves in the browser.
 import 'reflect-metadata';
 import { createServer } from 'node:http';
-import { Catalog } from '@server/controller/Catalog';
+import { CatalogController } from '@server/controller/CatalogController';
 import { LiveController } from '@server/controller/LiveController';
 import { MatchController } from '@server/controller/MatchController';
-import { Turns } from '@server/controller/Turns';
-import { Verifier } from '@server/controller/Verifier';
+import { TurnsController } from '@server/controller/TurnsController';
+import { VerifierController } from '@server/controller/VerifierController';
 import { openDatabase } from '@server/database/DataSource';
 import { apiRouter } from '@server/network/ApiRouter';
 import { createApp } from '@server/network/HttpServer';
@@ -31,21 +31,21 @@ import { WebSocketServer } from '@server/network/WebSocketServer';
 import { FriendsStore } from '@server/repository/FriendsStore';
 import { GuildsStore } from '@server/repository/GuildsStore';
 import { Store } from '@server/repository/Store';
-import type { Services } from '@server/Server';
+import type { Services } from '@server/interfaces';
 
 const PORT = Number(process.env.PORT) || 8787;
 
 /** Start everything. */
 async function main(): Promise<void> {
     const db = process.env.DB_HOST ? await openDatabase() : null;
-    const catalog = new Catalog(db);
+    const catalog = new CatalogController(db);
     await catalog.refresh();
     const store = db ? new Store(db, catalog) : null;
     const friends = db ? new FriendsStore(db) : null;
     const guilds = db ? new GuildsStore(db, catalog) : null;
     catalog.watch();
-    const verifier = store ? Verifier.create() : null;
-    const turns = new Turns();
+    const verifier = store ? VerifierController.create() : null;
+    const turns = new TurnsController();
     const services: Services = {
         store,
         friends,

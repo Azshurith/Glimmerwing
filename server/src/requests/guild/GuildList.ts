@@ -1,7 +1,7 @@
 import { defineRequest } from '@server/requests/Request';
-import type { IRequest } from '@server/requests/Request';
 import type { RequestContext } from '@server/requests/RequestContext';
 import { int, str } from '@server/helper/Validate';
+import type { IRequest } from '@server/interfaces';
 
 /** A page of the guild list: searched, filtered (all, open, room) and sorted (rank, war, level). */
 export class GuildList implements IRequest {

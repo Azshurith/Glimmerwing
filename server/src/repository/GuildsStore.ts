@@ -1,12 +1,31 @@
-// Guilds in MariaDB: the guilds, their banners and members (each with a role from types_roles), requests to join,
-// daily gifts, weekly quests (from the quests catalog), guild skills (from the skills catalog, and the members'
-// cooperations on them) and guild chat (players_messages on the 'guild' channel). The lists (place by members'
-// trophies, this week's Guild War score) are worked out from every guild at once; there are few enough for that.
-import type { DataSource } from 'typeorm';
+// Guilds in MariaDB, through the TypeORM entities: the guilds, their banners and members (each with a role from
+// types_roles), requests to join, daily gifts, weekly quests (from the quests catalog), guild skills (from the
+// skills catalog, and the members' cooperations on them) and guild chat (players_messages on the 'guild' channel).
+// The lists (place by members' trophies, this week's Guild War score) are worked out from every guild at once;
+// there are few enough for that.
+import { In, IsNull, MoreThan, MoreThanOrEqual, Not } from 'typeorm';
+import type { DataSource, EntityManager, Repository } from 'typeorm';
+import { messagesOf } from './Messages';
+import type { CatalogController } from '@server/controller/CatalogController';
+import { statusOf } from '@server/controller/PresenceController';
+import { ChatRow } from '@server/database/entities/Chat';
+import { EndlessRun } from '@server/database/entities/EndlessRun';
+import {
+    GuildBannerRow,
+    GuildCooperationRow,
+    GuildGiftRow,
+    GuildMemberRow,
+    GuildQuestRow,
+    GuildRequestRow,
+    GuildRow,
+    GuildSkillRow,
+} from '@server/database/entities/Guild';
+import { MatchRow } from '@server/database/entities/Match';
+import { Player } from '@server/database/entities/Player';
+import { ProgressRow } from '@server/database/entities/Progress';
 import { cleanText } from '@server/helper/ChatFilter';
 import { HttpError } from '@server/helper/HttpError';
-import { statusOf } from '@server/controller/PresenceController';
-import type { Catalog } from '@server/controller/Catalog';
+import type { GuildFull, GuildPerson } from '@server/interfaces';
 import { DEFAULT_BANNER, cleanBanner, guildGift, guildLevel, weekEnd, weekStart } from '@/data/guilds';
 import { playerLevel } from '@/data/levels';
 import {
@@ -36,40 +55,6 @@ import type {
     GuildSummary,
 } from '@/types';
 
-/** A guild as the summary query gives it. */
-interface GuildSql {
-    id: number;
-    name: string;
-    tag: string;
-    motto: string;
-    notice: string;
-    xp: number | string;
-    is_open: number;
-    shape: number | null;
-    emblem: number | null;
-    frame: number | null;
-    pattern: number | null;
-    color: number | null;
-    leader_id: number;
-    leader_name: string;
-    leader_avatar: string;
-    members: number | string;
-    trophies: number | string | null;
-}
-
-/** A member or applicant as the queries give them. */
-interface PersonSql {
-    id: number;
-    name: string;
-    avatar: string;
-    seen_at: Date;
-    trophies: number | null;
-    best: number | null;
-}
-
-/** A guild with its private parts (notice) kept beside the summary. */
-type Full = GuildSummary & { notice: string };
-
 /** What a player may type for a guild's name, tag, motto and notice. */
 const NAME = { min: 3, max: 20 };
 
@@ -84,93 +69,137 @@ const today = () => new Date().toISOString().slice(0, 10);
 /** This week's first day (UTC), as MariaDB writes it. */
 const thisWeek = () => weekStart().toISOString().slice(0, 10);
 
+/** Whether an error is a duplicate key (a name or tag taken, a gift already claimed). */
+const duplicate = (e: unknown) => (e as { code?: string }).code === 'ER_DUP_ENTRY';
+
 /** Guilds, kept in MariaDB. */
 export class GuildsStore {
+    private guilds: Repository<GuildRow>;
+    private members: Repository<GuildMemberRow>;
+    private requests: Repository<GuildRequestRow>;
+    private chats: Repository<ChatRow>;
+
     constructor(
         private db: DataSource,
-        private catalog: Catalog,
-    ) {}
+        private catalog: CatalogController,
+    ) {
+        this.guilds = db.getRepository(GuildRow);
+        this.members = db.getRepository(GuildMemberRow);
+        this.requests = db.getRepository(GuildRequestRow);
+        this.chats = db.getRepository(ChatRow);
+    }
 
     /** The guild skills switched on, as the catalog has them. */
     private get defs() {
         return this.catalog.skillDefs();
     }
 
-    /** Rows of a raw query. */
-    private rows<T>(sql: string, args: unknown[] = []): Promise<T[]> {
-        return this.db.query(sql, args) as Promise<T[]>;
+    /** Started skills as the guild rules use them (only those the game knows), by their codes. */
+    private states(rows: GuildSkillRow[]): GuildSkillState[] {
+        return rows
+            .map(r => ({ code: this.catalog.skillCode(r.skillId) as GuildSkillCode, level: r.level, exp: r.exp }))
+            .filter(s => guildSkill(s.code));
     }
 
     /** Every guild's skills it has started, by guild id. */
     private async skillsAll(): Promise<Map<number, GuildSkillState[]>> {
-        const rows = await this.rows<{ guild_id: number; code: GuildSkillCode; level: number; exp: number }>(
-            `SELECT g.guild_id, s.code, g.level, g.exp FROM guilds_skills g JOIN skills s ON s.id = g.skill_id
-             WHERE g.deleted_at IS NULL`,
-        );
+        const rows = await this.db.getRepository(GuildSkillRow).find();
         const out = new Map<number, GuildSkillState[]>();
-        for (const r of rows) {
-            if (!guildSkill(r.code)) continue;
-            const id = Number(r.guild_id);
-            const list = out.get(id) ?? [];
-            list.push({ code: r.code, level: Number(r.level), exp: Number(r.exp) });
-            out.set(id, list);
-        }
+        for (const r of rows) out.set(r.guildId, [...(out.get(r.guildId) ?? []), ...this.states([r])]);
         return out;
     }
 
     /** Guild `gid`'s skill levels (0 for those it hasn't started). */
     async levelsOf(gid: number): Promise<ReturnType<typeof skillLevels>> {
-        return skillLevels((await this.skillsAll()).get(gid) ?? []);
+        return skillLevels(this.states(await this.db.getRepository(GuildSkillRow).findBy({ guildId: gid })));
+    }
+
+    /** The players `ids` (those still playing) as a guild's lists show them. */
+    private async people(ids: number[]): Promise<Map<number, GuildPerson>> {
+        if (!ids.length) return new Map();
+        const [players, progress] = await Promise.all([
+            this.db.getRepository(Player).findBy({ id: In(ids) }),
+            this.db.getRepository(ProgressRow).findBy({ playerId: In(ids) }),
+        ]);
+        const trophies = new Map(progress.map(p => [p.playerId, p]));
+        return new Map(
+            players.map(p => [
+                p.id,
+                {
+                    id: p.id,
+                    name: p.name,
+                    avatar: p.avatar,
+                    level: playerLevel(trophies.get(p.id)?.bestTrophies ?? 0),
+                    trophies: trophies.get(p.id)?.trophies ?? 0,
+                    seen: iso(p.seenAt),
+                },
+            ]),
+        );
     }
 
     /**
      * Every living guild, with its members' count and trophies, its place, this week's Guild War score (louder for
      * War Drums) and its room (from Expansion).
      */
-    private async all(): Promise<Full[]> {
-        const rows = await this.rows<GuildSql>(
-            `SELECT g.id, g.name, g.tag, g.motto, g.notice, g.xp, g.is_open, g.leader_id,
-                b.shape, b.emblem, b.frame, b.pattern, b.color,
-                lp.name AS leader_name, lp.avatar AS leader_avatar,
-                COUNT(m.id) AS members, COALESCE(SUM(pp.trophies), 0) AS trophies
-             FROM guilds g
-             JOIN players lp ON lp.id = g.leader_id
-             LEFT JOIN guilds_banners b ON b.guild_id = g.id AND b.deleted_at IS NULL
-             LEFT JOIN guilds_members m ON m.guild_id = g.id AND m.deleted_at IS NULL
-             LEFT JOIN players_progress pp ON pp.player_id = m.player_id AND pp.deleted_at IS NULL
-             WHERE g.deleted_at IS NULL
-             GROUP BY g.id`,
-        );
-        const war = await this.rows<{ guild_id: number; war: number | string }>(
-            `SELECT m.guild_id, SUM(CASE WHEN x.won THEN 10 + GREATEST(x.trophy_delta, 0) ELSE 0 END) AS war
-             FROM guilds_members m
-             JOIN players_matches x ON x.player_id = m.player_id AND x.created_at >= ? AND x.deleted_at IS NULL
-             WHERE m.deleted_at IS NULL GROUP BY m.guild_id`,
-            [weekStart()],
-        );
-        const wars = new Map(war.map(w => [Number(w.guild_id), Number(w.war)]));
-        const skills = await this.skillsAll();
-        const list: Full[] = rows.map(x => {
-            const xp = Number(x.xp),
+    private async all(): Promise<GuildFull[]> {
+        const [guilds, banners, members, skills] = await Promise.all([
+            this.guilds.find(),
+            this.db.getRepository(GuildBannerRow).find(),
+            this.members.find(),
+            this.skillsAll(),
+        ]);
+        const ids = members.map(m => m.playerId);
+        const [progress, leaders, wins] = await Promise.all([
+            ids.length ? this.db.getRepository(ProgressRow).findBy({ playerId: In(ids) }) : [],
+            guilds.length
+                ? this.db.getRepository(Player).find({
+                      where: { id: In(guilds.map(g => g.leaderId)) },
+                      withDeleted: true,
+                  })
+                : [],
+            // This week's wins by members: each is worth 10 to the Guild War, plus the trophies it brought.
+            ids.length
+                ? this.db.getRepository(MatchRow).find({
+                      select: { playerId: true, trophyDelta: true },
+                      where: { playerId: In(ids), won: true, createdAt: MoreThanOrEqual(weekStart()) },
+                  })
+                : [],
+        ]);
+        const trophies = new Map(progress.map(p => [p.playerId, p.trophies]));
+        const guildOf = new Map(members.map(m => [m.playerId, m.guildId]));
+        const war = new Map<number, number>();
+        for (const w of wins) {
+            const g = guildOf.get(w.playerId);
+            if (g !== undefined) war.set(g, (war.get(g) ?? 0) + 10 + Math.max(0, w.trophyDelta));
+        }
+        const banner = new Map(banners.map(b => [b.guildId, b]));
+        const leader = new Map(leaders.map(p => [p.id, p]));
+        const list: GuildFull[] = guilds.flatMap(g => {
+            const lead = leader.get(g.leaderId);
+            if (!lead) return [];
+            const mine = members.filter(m => m.guildId === g.id);
+            const xp = Number(g.xp),
                 level = guildLevel(xp),
-                levels = skillLevels(skills.get(Number(x.id)) ?? []);
-            return {
-                id: Number(x.id),
-                name: x.name,
-                tag: x.tag,
-                motto: x.motto,
-                notice: x.notice,
-                level,
-                xp,
-                members: Number(x.members),
-                cap: guildCapFor(this.defs, levels),
-                trophies: Number(x.trophies ?? 0),
-                rank: 0,
-                war: boosted(wars.get(Number(x.id)) ?? 0, skillEffect(this.defs, levels, 'drums')),
-                open: !!Number(x.is_open),
-                banner: cleanBanner(x.shape === null ? DEFAULT_BANNER : x, level),
-                leader: { id: Number(x.leader_id), name: x.leader_name, avatar: x.leader_avatar },
-            };
+                levels = skillLevels(skills.get(g.id) ?? []);
+            return [
+                {
+                    id: g.id,
+                    name: g.name,
+                    tag: g.tag,
+                    motto: g.motto,
+                    notice: g.notice,
+                    level,
+                    xp,
+                    members: mine.length,
+                    cap: guildCapFor(this.defs, levels),
+                    trophies: mine.reduce((n, m) => n + (trophies.get(m.playerId) ?? 0), 0),
+                    rank: 0,
+                    war: boosted(war.get(g.id) ?? 0, skillEffect(this.defs, levels, 'drums')),
+                    open: !!g.isOpen,
+                    banner: cleanBanner(banner.get(g.id) ?? DEFAULT_BANNER, level),
+                    leader: { id: lead.id, name: lead.name, avatar: lead.avatar },
+                },
+            ];
         });
         list.sort((a, b) => b.trophies - a.trophies || b.xp - a.xp || a.id - b.id);
         list.forEach((g, i) => (g.rank = i + 1));
@@ -178,7 +207,7 @@ export class GuildsStore {
     }
 
     /** A guild's summary (without its notice). */
-    private static summary(g: Full): GuildSummary {
+    private static summary(g: GuildFull): GuildSummary {
         const { notice: _notice, ...rest } = g;
         return rest;
     }
@@ -216,27 +245,26 @@ export class GuildsStore {
 
     /** A guild's members: leader first, then officers, then by the XP they've brought. */
     private async roster(gid: number): Promise<GuildMember[]> {
-        const rows = await this.rows<PersonSql & { role: GuildRole; contributed: number | string }>(
-            `SELECT p.id, p.name, p.avatar, p.seen_at, pp.trophies, pp.best_trophies AS best, r.code AS role,
-                m.contributed
-             FROM guilds_members m JOIN players p ON p.id = m.player_id AND p.deleted_at IS NULL
-             JOIN types_roles r ON r.id = m.role_id
-             LEFT JOIN players_progress pp ON pp.player_id = p.id AND pp.deleted_at IS NULL
-             WHERE m.guild_id = ? AND m.deleted_at IS NULL
-             ORDER BY r.sort_order, m.contributed DESC, p.name`,
-            [gid],
-        );
-        return rows.map(x => ({
-            id: Number(x.id),
-            name: x.name,
-            avatar: x.avatar,
-            level: playerLevel(Number(x.best ?? 0)),
-            trophies: Number(x.trophies ?? 0),
-            role: x.role,
-            status: statusOf(Number(x.id)),
-            seen: iso(x.seen_at),
-            contributed: Number(x.contributed),
-        }));
+        const rows = await this.members.findBy({ guildId: gid });
+        const people = await this.people(rows.map(m => m.playerId));
+        const c = this.catalog;
+        return rows
+            .flatMap(m => {
+                const p = people.get(m.playerId);
+                return p ? [{ m, p }] : [];
+            })
+            .sort(
+                (a, b) =>
+                    c.roleOrder(a.m.roleId) - c.roleOrder(b.m.roleId) ||
+                    Number(b.m.contributed) - Number(a.m.contributed) ||
+                    a.p.name.localeCompare(b.p.name),
+            )
+            .map(({ m, p }) => ({
+                ...p,
+                role: c.roleCode(m.roleId),
+                status: statusOf(p.id),
+                contributed: Number(m.contributed),
+            }));
     }
 
     /** A guild's public face: it, its notice and its members (404 if there's no such guild). */
@@ -246,15 +274,11 @@ export class GuildsStore {
         return { ...g, roster: await this.roster(gid) };
     }
 
-    /** Which guild a player is in, and their role, or null. */
+    /** Which guild a player is in (a living one), and their role, or null. */
     async memberOf(pid: number): Promise<{ guild: number; role: GuildRole } | null> {
-        const [r] = await this.rows<{ guild_id: number; role: GuildRole }>(
-            `SELECT m.guild_id, r.code AS role FROM guilds_members m
-             JOIN guilds g ON g.id = m.guild_id AND g.deleted_at IS NULL JOIN types_roles r ON r.id = m.role_id
-             WHERE m.player_id = ? AND m.deleted_at IS NULL`,
-            [pid],
-        );
-        return r ? { guild: Number(r.guild_id), role: r.role } : null;
+        const m = await this.members.findOneBy({ playerId: pid });
+        if (!m || !(await this.guilds.existsBy({ id: m.guildId }))) return null;
+        return { guild: m.guildId, role: this.catalog.roleCode(m.roleId) };
     }
 
     /** The player's guild and role, or a 404 if they're in none. */
@@ -266,24 +290,27 @@ export class GuildsStore {
 
     /** This week's quests for guild `gid`, crediting the XP of any newly finished (more with Quest Mastery). */
     private async quests(gid: number): Promise<GuildQuest[]> {
-        const since = weekStart(),
+        const since = MoreThanOrEqual(weekStart()),
             mastery = skillEffect(this.defs, await this.levelsOf(gid), 'quests');
-        const [m] = await this.rows<{ wins: number | string | null; trophies: number | string | null }>(
-            `SELECT SUM(x.won) AS wins, SUM(GREATEST(x.trophy_delta, 0)) AS trophies
-             FROM players_matches x JOIN guilds_members m ON m.player_id = x.player_id AND m.deleted_at IS NULL
-             WHERE m.guild_id = ? AND x.created_at >= ? AND x.deleted_at IS NULL`,
-            [gid, since],
+        const ids = (await this.members.find({ select: { playerId: true }, where: { guildId: gid } })).map(
+            m => m.playerId,
         );
-        const [r] = await this.rows<{ seconds: number | string | null }>(
-            `SELECT SUM(x.seconds) AS seconds
-             FROM players_runs x JOIN guilds_members m ON m.player_id = x.player_id AND m.deleted_at IS NULL
-             WHERE m.guild_id = ? AND x.created_at >= ? AND x.deleted_at IS NULL`,
-            [gid, since],
-        );
+        const [matches, runs] = ids.length
+            ? await Promise.all([
+                  this.db.getRepository(MatchRow).find({
+                      select: { won: true, trophyDelta: true },
+                      where: { playerId: In(ids), createdAt: since },
+                  }),
+                  this.db.getRepository(EndlessRun).find({
+                      select: { seconds: true },
+                      where: { playerId: In(ids), createdAt: since },
+                  }),
+              ])
+            : [[], []];
         const got = {
-            wins: Number(m?.wins ?? 0),
-            trophies: Number(m?.trophies ?? 0),
-            endless: Math.floor(Number(r?.seconds ?? 0) / 60),
+            wins: matches.filter(x => x.won).length,
+            trophies: matches.reduce((n, x) => n + Math.max(0, x.trophyDelta), 0),
+            endless: Math.floor(runs.reduce((n, x) => n + x.seconds, 0) / 60),
         };
         const out: GuildQuest[] = [];
         for (const q of this.catalog.questDefs()) {
@@ -291,13 +318,15 @@ export class GuildsStore {
             const done = progress >= q.target;
             if (done) {
                 // The first time a guild is seen past the target this week, it's marked done and the XP given.
-                const res = (await this.db.query(
-                    `INSERT IGNORE INTO guilds_quests (guild_id, week, quest_id)
-                     SELECT ?, ?, id FROM quests WHERE code = ?`,
-                    [gid, thisWeek(), q.code],
-                )) as { affectedRows?: number };
-                if (Number(res.affectedRows) === 1)
-                    await this.rows('UPDATE guilds SET xp = xp + ? WHERE id = ?', [boosted(q.xp, mastery), gid]);
+                const res = await this.db
+                    .createQueryBuilder()
+                    .insert()
+                    .into(GuildQuestRow)
+                    .values({ guildId: gid, week: thisWeek(), questId: this.catalog.questId(q.code) })
+                    .orIgnore()
+                    .execute();
+                if (Number((res.raw as { affectedRows?: number }).affectedRows) === 1)
+                    await this.guilds.increment({ id: gid }, 'xp', boosted(q.xp, mastery));
             }
             out.push({ ...q, progress: Math.min(progress, q.target), done });
         }
@@ -307,18 +336,15 @@ export class GuildsStore {
     /** Everything the guild screen shows the player: their guild in full (or null), and the guilds they've asked. */
     async me(pid: number): Promise<GuildMeResponse> {
         const m = await this.memberOf(pid);
-        const asked = await this.rows<{ guild_id: number; created_at: Date }>(
-            'SELECT guild_id, created_at FROM guilds_requests WHERE player_id = ? AND deleted_at IS NULL',
-            [pid],
-        );
+        const asked = await this.requests.findBy({ playerId: pid });
         if (!m) {
             const all = asked.length ? await this.all() : [];
             return {
                 guild: null,
                 asked: asked
                     .map(a => {
-                        const g = all.find(x => x.id === Number(a.guild_id));
-                        return g ? { ...GuildsStore.summary(g), at: iso(a.created_at) } : null;
+                        const g = all.find(x => x.id === a.guildId);
+                        return g ? { ...GuildsStore.summary(g), at: iso(a.createdAt) } : null;
                     })
                     .filter((x): x is GuildSummary & { at: string } => x !== null),
             };
@@ -328,41 +354,37 @@ export class GuildsStore {
         const g = all.find(x => x.id === m.guild);
         if (!g) return { guild: null, asked: [] };
         const warRank = [...all].sort((a, b) => b.war - a.war || a.rank - b.rank).findIndex(x => x.id === g.id) + 1;
-        const requests =
-            m.role === 'member'
-                ? []
-                : (
-                      await this.rows<PersonSql & { created_at: Date }>(
-                          `SELECT p.id, p.name, p.avatar, p.seen_at, pp.trophies, pp.best_trophies AS best, r.created_at
-                           FROM guilds_requests r JOIN players p ON p.id = r.player_id AND p.deleted_at IS NULL
-                           LEFT JOIN players_progress pp ON pp.player_id = p.id AND pp.deleted_at IS NULL
-                           WHERE r.guild_id = ? AND r.deleted_at IS NULL ORDER BY r.created_at`,
-                          [g.id],
-                      )
-                  ).map((x): GuildApplicant => ({
-                      id: Number(x.id),
-                      name: x.name,
-                      avatar: x.avatar,
-                      level: playerLevel(Number(x.best ?? 0)),
-                      trophies: Number(x.trophies ?? 0),
-                      at: iso(x.created_at),
-                  }));
-        const [gift] = await this.rows<{ id: number }>(
-            'SELECT id FROM guilds_gifts WHERE player_id = ? AND day = ? AND deleted_at IS NULL',
-            [pid, today()],
-        );
-        const skills = (await this.skillsAll()).get(g.id) ?? [],
-            levels = skillLevels(skills);
-        const [own] = await this.rows<{ crests: number; focus: string | null }>(
-            `SELECT p.crests, s.code AS focus FROM players p JOIN guilds g ON g.id = ?
-             LEFT JOIN skills s ON s.id = g.focus_skill_id WHERE p.id = ?`,
-            [g.id, pid],
-        );
-        const [coop] = await this.rows<{ count: number }>(
-            'SELECT count FROM guilds_cooperations WHERE player_id = ? AND day = ? AND deleted_at IS NULL',
-            [pid, today()],
-        );
-        const focus = own?.focus && guildSkill(own.focus, this.defs) ? (own.focus as GuildSkillCode) : null;
+        let requests: GuildApplicant[] = [];
+        if (m.role !== 'member') {
+            const waiting = await this.requests.find({ where: { guildId: g.id }, order: { createdAt: 'ASC' } });
+            const people = await this.people(waiting.map(r => r.playerId));
+            requests = waiting.flatMap(r => {
+                const p = people.get(r.playerId);
+                return p
+                    ? [
+                          {
+                              id: p.id,
+                              name: p.name,
+                              avatar: p.avatar,
+                              level: p.level,
+                              trophies: p.trophies,
+                              at: iso(r.createdAt),
+                          },
+                      ]
+                    : [];
+            });
+        }
+        const [gift, row, me, coop, skills] = await Promise.all([
+            this.db.getRepository(GuildGiftRow).findOneBy({ playerId: pid, day: today() }),
+            this.guilds.findOneBy({ id: g.id }),
+            this.db.getRepository(Player).findOneBy({ id: pid }),
+            this.db.getRepository(GuildCooperationRow).findOneBy({ playerId: pid, day: today() }),
+            this.db.getRepository(GuildSkillRow).findBy({ guildId: g.id }),
+        ]);
+        const states = this.states(skills),
+            levels = skillLevels(states);
+        const code = row?.focusSkillId == null ? '' : this.catalog.skillCode(row.focusSkillId);
+        const focus = code && guildSkill(code, this.defs) ? (code as GuildSkillCode) : null;
         return {
             guild: {
                 ...g,
@@ -374,11 +396,11 @@ export class GuildsStore {
                 weekEnds: weekEnd().toISOString(),
                 giftClaimed: !!gift,
                 gift: guildGift(g.level, skillEffect(this.defs, levels, 'bloom')),
-                skills,
+                skills: states,
                 skillDefs: this.defs,
                 focus,
-                crests: Number(own?.crests ?? 0),
-                coopUsed: Number(coop?.count ?? 0),
+                crests: me?.crests ?? 0,
+                coopUsed: coop?.count ?? 0,
                 coopMax: coopDaily(this.defs, levels),
             },
             asked: [],
@@ -408,14 +430,17 @@ export class GuildsStore {
         const banner = cleanBanner(input.banner ?? DEFAULT_BANNER, 1);
         let id: number;
         try {
-            const r = (await this.db.query(
-                `INSERT INTO guilds (name, tag, motto, leader_id, is_open, focus_skill_id)
-                 VALUES (?, ?, ?, ?, ?, (SELECT id FROM skills WHERE code = 'expansion'))`,
-                [name, tag, motto, pid, input.open === false ? 0 : 1],
-            )) as { insertId?: number | string };
-            id = Number(r.insertId);
+            const r = await this.guilds.insert({
+                name,
+                tag,
+                motto,
+                leaderId: pid,
+                isOpen: input.open === false ? 0 : 1,
+                focusSkillId: this.catalog.skillId('expansion'),
+            });
+            id = Number(r.identifiers[0]?.id);
         } catch (e) {
-            if ((e as { code?: string }).code === 'ER_DUP_ENTRY') throw new HttpError(409, 'That name or tag is taken');
+            if (duplicate(e)) throw new HttpError(409, 'That name or tag is taken');
             throw e;
         }
         await this.saveBanner(id, banner);
@@ -425,26 +450,34 @@ export class GuildsStore {
 
     /** Keep guild `gid`'s banner (its one row in guilds_banners). */
     private async saveBanner(gid: number, b: GuildBanner): Promise<void> {
-        await this.rows(
-            `INSERT INTO guilds_banners (guild_id, shape, emblem, frame, pattern, color) VALUES (?, ?, ?, ?, ?, ?)
-             ON DUPLICATE KEY UPDATE shape = VALUES(shape), emblem = VALUES(emblem), frame = VALUES(frame),
-                pattern = VALUES(pattern), color = VALUES(color), deleted_at = NULL`,
-            [gid, b.shape, b.emblem, b.frame, b.pattern, b.color],
+        await this.db.getRepository(GuildBannerRow).upsert(
+            {
+                guildId: gid,
+                shape: b.shape,
+                emblem: b.emblem,
+                frame: b.frame,
+                pattern: b.pattern,
+                color: b.color,
+                deletedAt: null,
+            },
+            ['guildId'],
         );
     }
 
     /** Put a player in a guild (their one membership row, reused), and drop every request they'd sent. */
     private async enrol(gid: number, pid: number, role: GuildRole): Promise<void> {
-        await this.rows(
-            `INSERT INTO guilds_members (guild_id, player_id, role_id)
-             VALUES (?, ?, (SELECT id FROM types_roles WHERE code = ?))
-             ON DUPLICATE KEY UPDATE guild_id = VALUES(guild_id), role_id = VALUES(role_id), contributed = 0,
-                deleted_at = NULL, created_at = NOW()`,
-            [gid, pid, role],
+        await this.members.upsert(
+            {
+                guildId: gid,
+                playerId: pid,
+                roleId: this.catalog.roleId(role),
+                contributed: 0,
+                deletedAt: null,
+                createdAt: new Date(),
+            },
+            ['playerId'],
         );
-        await this.rows('UPDATE guilds_requests SET deleted_at = NOW() WHERE player_id = ? AND deleted_at IS NULL', [
-            pid,
-        ]);
+        await this.requests.softDelete({ playerId: pid, deletedAt: IsNull() });
     }
 
     /** The player joins guild `gid` at once if it's open and has room, or else asks to. */
@@ -457,20 +490,16 @@ export class GuildsStore {
             await this.enrol(gid, pid, 'member');
             return { result: 'joined' };
         }
-        await this.rows(
-            `INSERT INTO guilds_requests (guild_id, player_id) VALUES (?, ?)
-             ON DUPLICATE KEY UPDATE deleted_at = NULL, created_at = NOW()`,
-            [gid, pid],
-        );
+        await this.requests.upsert({ guildId: gid, playerId: pid, deletedAt: null, createdAt: new Date() }, [
+            'guildId',
+            'playerId',
+        ]);
         return { result: 'asked' };
     }
 
     /** The player takes back their request to join guild `gid`. */
     async cancel(pid: number, gid: number): Promise<void> {
-        await this.rows(
-            'UPDATE guilds_requests SET deleted_at = NOW() WHERE guild_id = ? AND player_id = ? AND deleted_at IS NULL',
-            [gid, pid],
-        );
+        await this.requests.softDelete({ guildId: gid, playerId: pid, deletedAt: IsNull() });
     }
 
     /**
@@ -480,47 +509,42 @@ export class GuildsStore {
     async leave(pid: number): Promise<void> {
         const m = await this.mine(pid);
         if (m.role === 'leader') {
-            const [next] = await this.rows<{ player_id: number }>(
-                `SELECT m.player_id FROM guilds_members m JOIN types_roles r ON r.id = m.role_id
-                 WHERE m.guild_id = ? AND m.player_id <> ? AND m.deleted_at IS NULL
-                 ORDER BY r.sort_order, m.created_at LIMIT 1`,
-                [m.guild, pid],
+            const c = this.catalog;
+            const [next] = (await this.members.findBy({ guildId: m.guild, playerId: Not(pid) })).sort(
+                (a, b) =>
+                    c.roleOrder(a.roleId) - c.roleOrder(b.roleId) ||
+                    new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
             );
             if (!next) {
                 await this.disband(pid);
                 return;
             }
-            await this.setRole(m.guild, Number(next.player_id), 'leader');
+            await this.setRole(m.guild, next.playerId, 'leader');
         }
-        await this.rows('UPDATE guilds_members SET deleted_at = NOW() WHERE player_id = ? AND deleted_at IS NULL', [
-            pid,
-        ]);
+        await this.members.softDelete({ playerId: pid, deletedAt: IsNull() });
     }
 
     /** Make `pid` the guild's `role` (a new leader is written on the guild too). */
     private async setRole(gid: number, pid: number, role: GuildRole): Promise<void> {
-        await this.rows(
-            `UPDATE guilds_members SET role_id = (SELECT id FROM types_roles WHERE code = ?)
-             WHERE guild_id = ? AND player_id = ? AND deleted_at IS NULL`,
-            [role, gid, pid],
+        await this.members.update(
+            { guildId: gid, playerId: pid, deletedAt: IsNull() },
+            { roleId: this.catalog.roleId(role) },
         );
-        if (role === 'leader') await this.rows('UPDATE guilds SET leader_id = ? WHERE id = ?', [pid, gid]);
+        if (role === 'leader') await this.guilds.update({ id: gid }, { leaderId: pid });
     }
 
     /** The leader disbands the guild: everyone leaves, and its name and tag are free again. */
     async disband(pid: number): Promise<void> {
         const m = await this.mine(pid);
         if (m.role !== 'leader') throw new HttpError(403, 'Only the leader can disband the guild');
-        await this.rows('UPDATE guilds_members SET deleted_at = NOW() WHERE guild_id = ? AND deleted_at IS NULL', [
-            m.guild,
-        ]);
-        await this.rows('UPDATE guilds_requests SET deleted_at = NOW() WHERE guild_id = ? AND deleted_at IS NULL', [
-            m.guild,
-        ]);
-        await this.rows(
-            `UPDATE guilds SET deleted_at = NOW(), name = LEFT(CONCAT('~', id, ' ', name), 32),
-             tag = LEFT(CONCAT('~', id), 12) WHERE id = ?`,
-            [m.guild],
+        await this.members.softDelete({ guildId: m.guild, deletedAt: IsNull() });
+        await this.requests.softDelete({ guildId: m.guild, deletedAt: IsNull() });
+        const g = await this.guilds.findOneBy({ id: m.guild });
+        if (!g) return;
+        // Its name and tag are set aside as `~<id>`, so a new guild can take them.
+        await this.guilds.update(
+            { id: g.id },
+            { name: `~${g.id} ${g.name}`.slice(0, 32), tag: `~${g.id}`.slice(0, 12), deletedAt: new Date() },
         );
     }
 
@@ -531,39 +555,23 @@ export class GuildsStore {
     async update(pid: number, input: Record<string, unknown>): Promise<void> {
         const m = await this.mine(pid);
         if (m.role === 'member') throw new HttpError(403, 'Only the leader and officers can change the guild');
-        const set: string[] = [],
-            args: unknown[] = [];
-        if (input.notice !== undefined) {
-            set.push('notice = ?');
-            args.push(cleanText(input.notice, 300, 6));
-        }
+        const set: Partial<GuildRow> = {};
+        if (input.notice !== undefined) set.notice = cleanText(input.notice, 300, 6);
         const leaderOnly = ['motto', 'open', 'banner', 'name', 'tag'].some(k => input[k] !== undefined);
         if (leaderOnly && m.role !== 'leader') throw new HttpError(403, 'Only the leader can change that');
-        if (input.motto !== undefined) {
-            set.push('motto = ?');
-            args.push(cleanText(input.motto, 60));
-        }
-        if (input.open !== undefined) {
-            set.push('is_open = ?');
-            args.push(input.open ? 1 : 0);
-        }
+        if (input.motto !== undefined) set.motto = cleanText(input.motto, 60);
+        if (input.open !== undefined) set.isOpen = input.open ? 1 : 0;
         if (input.banner !== undefined) {
             const g = (await this.all()).find(x => x.id === m.guild);
             await this.saveBanner(m.guild, cleanBanner(input.banner, g?.level ?? 1));
         }
-        if (input.name !== undefined) {
-            set.push('name = ?');
-            args.push(GuildsStore.guildName(input.name));
-        }
-        if (input.tag !== undefined) {
-            set.push('tag = ?');
-            args.push(GuildsStore.tag(input.tag));
-        }
-        if (!set.length) return;
+        if (input.name !== undefined) set.name = GuildsStore.guildName(input.name);
+        if (input.tag !== undefined) set.tag = GuildsStore.tag(input.tag);
+        if (!Object.keys(set).length) return;
         try {
-            await this.rows(`UPDATE guilds SET ${set.join(', ')} WHERE id = ?`, [...args, m.guild]);
+            await this.guilds.update({ id: m.guild }, set);
         } catch (e) {
-            if ((e as { code?: string }).code === 'ER_DUP_ENTRY') throw new HttpError(409, 'That name or tag is taken');
+            if (duplicate(e)) throw new HttpError(409, 'That name or tag is taken');
             throw e;
         }
     }
@@ -572,11 +580,8 @@ export class GuildsStore {
     async answer(pid: number, who: number, accept: boolean): Promise<void> {
         const m = await this.mine(pid);
         if (m.role === 'member') throw new HttpError(403, 'Only the leader and officers answer requests');
-        const [r] = await this.rows<{ id: number }>(
-            'SELECT id FROM guilds_requests WHERE guild_id = ? AND player_id = ? AND deleted_at IS NULL',
-            [m.guild, who],
-        );
-        if (!r) throw new HttpError(404, 'No such request');
+        if (!(await this.requests.existsBy({ guildId: m.guild, playerId: who })))
+            throw new HttpError(404, 'No such request');
         if (!accept) {
             await this.cancel(who, m.guild);
             return;
@@ -614,10 +619,7 @@ export class GuildsStore {
             case 'kick':
                 if (!(lead || (m.role === 'officer' && them.role === 'member')))
                     throw new HttpError(403, "You can't remove them");
-                await this.rows(
-                    'UPDATE guilds_members SET deleted_at = NOW() WHERE player_id = ? AND deleted_at IS NULL',
-                    [who],
-                );
+                await this.members.softDelete({ playerId: who, deletedAt: IsNull() });
                 return;
             default:
                 throw new HttpError(404, 'Not found');
@@ -630,18 +632,14 @@ export class GuildsStore {
         const g = (await this.all()).find(x => x.id === m.guild);
         const amount = guildGift(g?.level ?? 1, skillEffect(this.defs, await this.levelsOf(m.guild), 'bloom'));
         try {
-            await this.rows('INSERT INTO guilds_gifts (guild_id, player_id, day, stardust) VALUES (?, ?, ?, ?)', [
-                m.guild,
-                pid,
-                today(),
-                amount,
-            ]);
+            await this.db
+                .getRepository(GuildGiftRow)
+                .insert({ guildId: m.guild, playerId: pid, day: today(), stardust: amount });
         } catch (e) {
-            if ((e as { code?: string }).code === 'ER_DUP_ENTRY')
-                throw new HttpError(409, "You've claimed today's gift");
+            if (duplicate(e)) throw new HttpError(409, "You've claimed today's gift");
             throw e;
         }
-        await this.rows('UPDATE players SET stardust = stardust + ? WHERE id = ?', [amount, pid]);
+        await this.db.getRepository(Player).increment({ id: pid }, 'stardust', amount);
         return { stardust: amount };
     }
 
@@ -655,10 +653,7 @@ export class GuildsStore {
         const def = typeof code === 'string' ? guildSkill(code, this.defs) : undefined;
         if (!def) throw new HttpError(400, 'No such skill');
         if (!skillOpen(def, await this.levelsOf(m.guild))) throw new HttpError(409, `${def.name} isn't open yet`);
-        await this.rows('UPDATE guilds SET focus_skill_id = (SELECT id FROM skills WHERE code = ?) WHERE id = ?', [
-            def.code,
-            m.guild,
-        ]);
+        await this.guilds.update({ id: m.guild }, { focusSkillId: this.catalog.skillId(def.code) });
     }
 
     /**
@@ -668,54 +663,53 @@ export class GuildsStore {
     async cooperate(pid: number, times: unknown): Promise<{ done: number; code: GuildSkillCode; level: number }> {
         const m = await this.mine(pid);
         const want = Math.max(1, Math.min(10, Math.floor(Number(times) || 1)));
-        return this.db.transaction(async t => {
-            /** Rows of a raw query inside the transaction. */
-            const q = <T>(sql: string, args: unknown[] = []) => t.query(sql, args) as Promise<T[]>;
-            const [g] = await q<{ focus: string | null }>(
-                `SELECT s.code AS focus FROM guilds g LEFT JOIN skills s ON s.id = g.focus_skill_id
-                 WHERE g.id = ? AND g.deleted_at IS NULL FOR UPDATE`,
-                [m.guild],
-            );
+        return this.db.transaction(async (t: EntityManager) => {
+            /** Rows locked until the transaction ends, so two cooperations at once can't spend the same crests. */
+            const lock = { mode: 'pessimistic_write' } as const;
+            const g = await t.findOne(GuildRow, { where: { id: m.guild }, lock });
             const defs = this.defs;
-            const def = g?.focus ? guildSkill(g.focus, defs) : undefined;
+            const code = g?.focusSkillId == null ? '' : this.catalog.skillCode(g.focusSkillId);
+            const def = code ? guildSkill(code, defs) : undefined;
             if (!def) throw new HttpError(409, 'Your guild has no focus skill yet');
-            const states = await q<{ code: GuildSkillCode; level: number; exp: number }>(
-                `SELECT s.code, g.level, g.exp FROM guilds_skills g JOIN skills s ON s.id = g.skill_id
-                 WHERE g.guild_id = ? AND g.deleted_at IS NULL FOR UPDATE`,
-                [m.guild],
-            );
-            const levels = skillLevels(states.map(s => ({ code: s.code, level: Number(s.level), exp: 0 })));
+            const states = this.states(await t.find(GuildSkillRow, { where: { guildId: m.guild }, lock }));
+            const levels = skillLevels(states.map(s => ({ ...s, exp: 0 })));
             if (!skillOpen(def, levels)) throw new HttpError(409, `${def.name} isn't open yet`);
             const cur = states.find(s => s.code === def.code);
-            const level = Number(cur?.level ?? 0),
-                have = Number(cur?.exp ?? 0);
+            const level = cur?.level ?? 0,
+                have = cur?.exp ?? 0;
             if (level >= def.max) throw new HttpError(409, `${def.name} is at its highest level`);
-            const [coop] = await q<{ count: number }>(
-                'SELECT count FROM guilds_cooperations WHERE player_id = ? AND day = ? FOR UPDATE',
-                [pid, today()],
-            );
-            const [me] = await q<{ crests: number }>('SELECT crests FROM players WHERE id = ? FOR UPDATE', [pid]);
-            const left = coopDaily(defs, levels) - Number(coop?.count ?? 0);
+            const coop = await t.findOne(GuildCooperationRow, {
+                where: { playerId: pid, day: today() },
+                withDeleted: true,
+                lock,
+            });
+            const me = await t.findOne(Player, { where: { id: pid }, lock });
+            const used = coop && !coop.deletedAt ? coop.count : 0;
+            const left = coopDaily(defs, levels) - used;
             if (left <= 0) throw new HttpError(409, "You've cooperated as much as you can today");
-            const afford = Math.floor(Number(me?.crests ?? 0) / COOP_COST);
+            const afford = Math.floor((me?.crests ?? 0) / COOP_COST);
             if (afford <= 0) throw new HttpError(409, `Cooperating takes ${COOP_COST} crests`);
             // As many as were asked for, today allows, the crests pay for, and the skill still needs.
             let n = Math.min(want, left, afford);
             const grown = addSkillExp(def, level, have, n * COOP_EXP);
             n = Math.min(n, Math.ceil(grown.used / COOP_EXP));
-            await q(
-                `INSERT INTO guilds_skills (guild_id, skill_id, level, exp)
-                 VALUES (?, (SELECT id FROM skills WHERE code = ?), ?, ?)
-                 ON DUPLICATE KEY UPDATE level = VALUES(level), exp = VALUES(exp), deleted_at = NULL`,
-                [m.guild, def.code, grown.level, grown.exp],
+            await t.upsert(
+                GuildSkillRow,
+                {
+                    guildId: m.guild,
+                    skillId: this.catalog.skillId(def.code),
+                    level: grown.level,
+                    exp: grown.exp,
+                    deletedAt: null,
+                },
+                ['guildId', 'skillId'],
             );
-            await q(
-                `INSERT INTO guilds_cooperations (guild_id, player_id, day, count) VALUES (?, ?, ?, ?)
-                 ON DUPLICATE KEY UPDATE count = count + VALUES(count), guild_id = VALUES(guild_id),
-                    deleted_at = NULL`,
-                [m.guild, pid, today(), n],
+            await t.upsert(
+                GuildCooperationRow,
+                { guildId: m.guild, playerId: pid, day: today(), count: used + n, deletedAt: null },
+                ['playerId', 'day'],
             );
-            await q('UPDATE players SET crests = crests - ? WHERE id = ?', [n * COOP_COST, pid]);
+            await t.decrement(Player, { id: pid }, 'crests', n * COOP_COST);
             return { done: n, code: def.code, level: grown.level };
         });
     }
@@ -723,41 +717,19 @@ export class GuildsStore {
     /** The guild chat's messages newer than id `after` (at most `limit`), oldest first. */
     async chat(pid: number, channel: number, after: number, limit: number): Promise<ChatMessage[]> {
         const m = await this.mine(pid);
-        const rows = await this.rows<{
-            id: number | string;
-            player_id: number;
-            name: string;
-            avatar: string;
-            avatar_frame: string;
-            chat_bubble: string;
-            body: string;
-            created_at: Date;
-        }>(
-            `SELECT c.id, c.player_id, p.name, p.avatar, p.avatar_frame, p.chat_bubble, c.body, c.created_at
-             FROM players_messages c JOIN players p ON p.id = c.player_id AND p.deleted_at IS NULL
-             WHERE c.channel_id = ? AND c.guild_id = ? AND c.id > ? AND c.deleted_at IS NULL
-             ORDER BY c.id DESC LIMIT ?`,
-            [channel, m.guild, after, limit],
-        );
-        return rows.reverse().map(x => ({
-            id: Number(x.id),
-            channel: 'guild',
-            playerId: Number(x.player_id),
-            name: x.name,
-            body: x.body,
-            at: iso(x.created_at),
-            look: { avatar: x.avatar, frame: x.avatar_frame, bubble: x.chat_bubble },
-        }));
+        const rows = await this.chats.find({
+            where: { channelId: channel, guildId: m.guild, id: MoreThan(String(after)) },
+            order: { id: 'DESC' },
+            take: limit,
+        });
+        return messagesOf(this.db, rows, 'guild');
     }
 
     /** Post to the player's guild chat; answers with the message. */
     async post(pid: number, channel: number, body: string): Promise<ChatMessage> {
         const m = await this.mine(pid);
-        const r = (await this.db.query(
-            'INSERT INTO players_messages (channel_id, player_id, guild_id, body) VALUES (?, ?, ?, ?)',
-            [channel, pid, m.guild, body],
-        )) as { insertId?: number | string };
-        const made = Number(r.insertId);
+        const r = await this.chats.insert({ channelId: channel, playerId: pid, guildId: m.guild, body });
+        const made = Number(r.identifiers[0]?.id);
         const got = await this.chat(pid, channel, Number.isFinite(made) ? made - 1 : 0, 1);
         return got[got.length - 1];
     }

@@ -1,7 +1,7 @@
 import { defineSocketRequest } from '@server/requests/SocketRequest';
-import type { ISocketRequest, SocketContext } from '@server/requests/SocketRequest';
 import { identify } from '@server/helper/Identify';
 import { str } from '@server/helper/Validate';
+import type { ISocketRequest, SocketContext } from '@server/interfaces';
 
 /** Join a friend's room by its code (`{t:'join', v, code, token?}`). */
 export class JoinRoom implements ISocketRequest {
