@@ -4,15 +4,21 @@ import { seedCatalog } from '@server/database/seed/CatalogSeed';
 import {
     ChannelType,
     Character,
+    CharacterSkill,
+    CharacterStat,
     GameMap,
     ModeType,
     MapMonster,
     Monster,
     QuestRow,
+    QuestType,
     RoleType,
     SkillRequirementRow,
     SkillRow,
+    SkillType,
+    StatType,
 } from '@server/database/entities/Catalog';
+import { PlayerQuestRow } from '@server/database/entities/PlayerQuest';
 import { ChatRow } from '@server/database/entities/Chat';
 import { EndlessRun } from '@server/database/entities/EndlessRun';
 import { FriendRow, GiftRow } from '@server/database/entities/Friend';
@@ -47,6 +53,7 @@ import { GuildCatalogs1763251200012 } from '@server/database/migrations/17632512
 import { CatalogTexts1763251200013 } from '@server/database/migrations/1763251200013-catalog-texts';
 import { ForeignKeysFirst1763251200014 } from '@server/database/migrations/1763251200014-foreign-keys-first';
 import { MapsMonsters1763251200015 } from '@server/database/migrations/1763251200015-maps-monsters';
+import { TypesCatalogs1763251200016 } from '@server/database/migrations/1763251200016-types-catalogs';
 import { seedGuildCatalog } from '@server/database/seed/GuildCatalogSeed';
 
 /** Every table's entity. */
@@ -78,6 +85,12 @@ export const ENTITIES = [
     SkillRow,
     SkillRequirementRow,
     QuestRow,
+    SkillType,
+    QuestType,
+    StatType,
+    CharacterSkill,
+    CharacterStat,
+    PlayerQuestRow,
 ];
 
 /**
@@ -112,6 +125,7 @@ export function dataSource(env: NodeJS.ProcessEnv = process.env): DataSource {
             CatalogTexts1763251200013,
             ForeignKeysFirst1763251200014,
             MapsMonsters1763251200015,
+            TypesCatalogs1763251200016,
         ],
         migrationsTableName: 'migrations',
         synchronize: false,

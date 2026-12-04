@@ -1,10 +1,20 @@
 // The catalog's rows come from the game's own data: every fairy, map and mode the game has gets a row (enabled,
-// numbered by the database, its `code` the game's id) if it hasn't one yet, and its texts and stats where they're
-// still empty. Anything already there is left alone, so a fairy or map switched off stays off and words or stats
-// changed in the database stay changed.
-import { IsNull } from 'typeorm';
+// numbered by the database, its `code` the game's id) if it hasn't one yet, and its texts where they're still empty;
+// each fairy gets her name and words for each of her skills (characters_skills) and her stats (characters_stats)
+// where she has none yet. Anything already there is left alone, so a fairy or map switched off stays off and words
+// or stats changed in the database stay changed.
 import type { EntityManager } from 'typeorm';
-import { Character, GameMap, ModeType } from '@server/database/entities/Catalog';
+import {
+    Character,
+    CharacterSkill,
+    CharacterStat,
+    GameMap,
+    ModeType,
+    SkillRow,
+    SkillType,
+    StatType,
+} from '@server/database/entities/Catalog';
+import { FAIRY_SKILLS, STAT_KEYS } from '@server/helper/FairyRows';
 import { FAIRIES } from '@/data/characters';
 import { MAPS } from '@/data/maps';
 import { MODES } from '@/data/modes';
@@ -29,28 +39,37 @@ export async function seedCatalog(db: EntityManager): Promise<void> {
         .values(Object.entries(MODES).map(([code, m]) => ({ code, name: m.name })))
         .orIgnore()
         .execute();
+    const characters = await db.find(Character, { withDeleted: true });
+    const characterId = new Map(characters.map(c => [c.code, c.id]));
+    // The skills every fairy has (the 'character' kind; the migration made them).
+    const kind = await db.findOne(SkillType, { where: { code: 'character' }, withDeleted: true });
+    const skills = kind ? await db.find(SkillRow, { where: { typeId: kind.id }, withDeleted: true }) : [];
+    const stats = await db.find(StatType, { withDeleted: true });
     for (const f of FAIRIES) {
-        // Each text that's still empty, from the game's own.
-        const code = f.id;
-        await db.update(Character, { code, blurb: '' }, { blurb: f.blurb });
-        await db.update(Character, { code, chargeName: '' }, { chargeName: f.chargeName });
-        await db.update(Character, { code, bombName: '' }, { bombName: f.bomb.name });
-        await db.update(Character, { code, guardianName: '' }, { guardianName: f.guardian.name });
-        await db.update(Character, { code, extraName: '' }, { extraName: f.extra.name });
-        if (f.skillText?.shot) await db.update(Character, { code, shotText: '' }, { shotText: f.skillText.shot });
-        if (f.skillText?.bomb) await db.update(Character, { code, bombText: '' }, { bombText: f.skillText.bomb });
-        await db.update(
-            Character,
-            { code, speed: IsNull() },
-            {
-                speed: f.speed,
-                burst: f.burst,
-                chargeTime: f.charge,
-                hitbox: f.hitbox,
-                feverTime: f.feverTime,
-                counterBoost: f.counterBoost,
-            },
-        );
+        const id = characterId.get(f.id);
+        if (id === undefined) continue;
+        // Her text, if still empty, from the game's own.
+        await db.update(Character, { id, blurb: '' }, { blurb: f.blurb });
+        // Her name and words for each skill: a row for one she hasn't any for, and each still empty filled in.
+        for (const s of skills) {
+            const own = FAIRY_SKILLS[s.code]?.(f);
+            if (!own) continue;
+            await add()
+                .into(CharacterSkill)
+                .values({ characterId: id, skillId: s.id, ...own })
+                .orIgnore()
+                .execute();
+            const where = { characterId: id, skillId: s.id };
+            if (own.name) await db.update(CharacterSkill, { ...where, name: '' }, { name: own.name });
+            if (own.description)
+                await db.update(CharacterSkill, { ...where, description: '' }, { description: own.description });
+        }
+        // Each stat she hasn't one for (one already there is left as it is).
+        const values = stats.flatMap(t => {
+            const key = STAT_KEYS[t.code];
+            return key ? [{ characterId: id, statId: t.id, value: f[key] }] : [];
+        });
+        if (values.length) await add().into(CharacterStat).values(values).orIgnore().execute();
     }
     for (const m of MAPS) await db.update(GameMap, { code: m.id, blurb: '' }, { blurb: stageFor(m.id).blurb });
     for (const [code, m] of Object.entries(MODES))
